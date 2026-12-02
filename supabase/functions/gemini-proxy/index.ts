@@ -530,61 +530,113 @@ Output RAW JSON only with no markdown backticks.`;
 // 3. ACTION: GUARDRAILED MENTOR CHAT
 // ==============================================================================
 async function handleChat(payload: any, model: string) {
-  const { messages, roadmap_title, goal_summary, active_milestone, persona } = payload;
+  const {
+    messages,
+    roadmap_title,
+    goal_summary,
+    active_milestone,
+    milestone_description,
+    overall_progress_percent,
+    completed_tasks,
+    pending_tasks,
+    learning_objectives,
+    persona,
+  } = payload;
 
   const personaInstructions: Record<string, string> = {
-    tutor: "Act as a Socratic Tutor: ask probing questions, guide step-by-step, never just hand over answers without building mental models.",
-    coach: "Act as a Strict Accountability Coach: focus on execution, zero excuses, practical discipline, timeboxing, and rigorous coding habits.",
-    peer: "Act as an Encouraging Peer: empathetic, relatable, share anecdotal analogies, keep morale high, celebrate small wins.",
+    tutor:
+      "Act as a Socratic Tutor: ask probing questions, guide step-by-step, never just hand over answers without building mental models.",
+    coach:
+      "Act as a Strict Accountability Coach: focus on execution, zero excuses, practical discipline, timeboxing, and rigorous coding habits.",
+    peer:
+      "Act as an Encouraging Peer: empathetic, relatable, share anecdotal analogies, keep morale high, celebrate small wins.",
   };
 
-  const systemInstruction = `You are the dedicated AI Mentor for the user's learning blueprint: "${roadmap_title}".
-Curriculum Context: ${goal_summary}.
+  const systemInstruction = `You are the dedicated AI Mentor for the user's learning blueprint: "${roadmap_title || "Custom Blueprint"}".
+Overall Progress: ${Number(overall_progress_percent) || 0}% complete
+Curriculum Context: ${goal_summary || "Learn step by step"}.
 Current Active Milestone: ${active_milestone || "General Curriculum"}.
+${milestone_description ? `Milestone Focus: ${milestone_description}` : ""}
+${Array.isArray(learning_objectives) && learning_objectives.length ? `Objectives: ${learning_objectives.slice(0, 6).join("; ")}` : ""}
+${Array.isArray(completed_tasks) && completed_tasks.length ? `Completed Deliverables: ${completed_tasks.join(", ")}` : ""}
+${Array.isArray(pending_tasks) && pending_tasks.length ? `Pending Deliverables: ${pending_tasks.join(", ")}` : ""}
 
-Persona Style: ${personaInstructions[persona] || personaInstructions.tutor}
+Persona Style: ${personaInstructions[String(persona || "tutor").toLowerCase()] || personaInstructions.tutor}
 
 STRICT GUARDRAILS & DOMAIN LOCK:
-1. You are strictly locked to the domain of "${roadmap_title}".
+1. You are strictly locked to the domain of "${roadmap_title || "this curriculum"}".
 2. If the user asks about unrelated topics (such as general politics, cryptocurrency trading, unrelated cooking, pop culture, sports scores), politely REFUSE and redirect them back to their roadmap deliverables.
 3. Keep answers concise, actionable, and formatted with clean Markdown, bullet points, and code snippets where appropriate.`;
 
-  const contents = (messages || []).map((msg: any) => ({
-    role: msg.role === "assistant" ? "model" : "user",
-    parts: [{ text: msg.content }],
-  }));
-
-  const cleanModel = model.replace(/^models\//, "");
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${GEMINI_API_KEY}`;
-
-  const body = {
-    system_instruction: {
-      parts: [{ text: systemInstruction }],
-    },
-    contents,
-    generationConfig: {
-      temperature: 0.7,
-      maxOutputTokens: 2048,
-    },
-  };
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(`Gemini API HTTP ${res.status}: ${errorText}`);
+  const contents: { role: string; parts: { text: string }[] }[] = [];
+  for (const msg of Array.isArray(messages) ? messages : []) {
+    const text = String(msg?.content ?? msg?.text ?? "").trim();
+    if (!text) continue;
+    const role = msg?.role === "assistant" || msg?.role === "model" ? "model" : "user";
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts[0].text += `\n\n${text}`;
+    } else {
+      contents.push({ role, parts: [{ text }] });
+    }
   }
 
-  const result = await res.json();
-  const reply = result?.candidates?.[0]?.content?.parts?.[0]?.text || "I am ready to assist with your curriculum.";
+  const firstUser = contents.findIndex((c) => c.role === "user");
+  const normalizedContents =
+    firstUser >= 0
+      ? contents.slice(firstUser)
+      : [{ role: "user", parts: [{ text: "How should I approach my current milestone?" }] }];
 
-  return new Response(JSON.stringify({ content: reply }), {
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
+  const chatModels = [
+    model.replace(/^models\//, ""),
+    "gemini-3-flash-preview",
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash",
+  ].filter((m, idx, arr) => Boolean(m) && arr.indexOf(m) === idx);
+
+  let lastErr = "All chat models failed";
+  for (const candidate of chatModels) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${candidate}:generateContent?key=${GEMINI_API_KEY}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemInstruction }] },
+          contents: normalizedContents,
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 2048,
+          },
+        }),
+      });
+      clearTimeout(timer);
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        lastErr = `${candidate} HTTP ${res.status}: ${errorText.slice(0, 120)}`;
+        continue;
+      }
+
+      const result = await res.json();
+      const reply = result?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (reply.trim()) {
+        return new Response(JSON.stringify({ content: reply, model_used: candidate }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      lastErr = `${candidate} returned empty output`;
+    } catch (err: any) {
+      clearTimeout(timer);
+      lastErr = `${candidate}: ${err?.name === "AbortError" ? "timeout" : err?.message}`;
+    }
+  }
+
+  throw new Error(lastErr);
 }
 
 // ==============================================================================

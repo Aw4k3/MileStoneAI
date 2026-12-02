@@ -1033,11 +1033,7 @@ Stay strictly within "${roadmap_title}" and format answers cleanly with Markdown
   }
 
   if (action === 'chat') {
-    const roadmapTitle = payload.roadmap_title || 'Current Blueprint';
-    const activeMilestone = payload.active_milestone || 'Active Milestone';
-    return {
-      content: `Let's focus on **${activeMilestone}** in **${roadmapTitle}**. Break your next deliverable into a small 30–45 minute build step, verify edge cases, and ask me if you hit any conceptual roadblock!`,
-    };
+    throw new Error('AI Mentor is temporarily unavailable right now. Please try again in a moment.');
   }
 
   return {

@@ -539,6 +539,83 @@ html.light code {
   color: #111827;
 }
 
+/* ── AI Mentor Markdown Formatting ───────────────────────────────── */
+.mentor-markdown > *:first-child {
+  margin-top: 0;
+}
+.mentor-markdown > *:last-child {
+  margin-bottom: 0;
+}
+.mentor-markdown p {
+  margin: 0.5rem 0;
+  line-height: 1.65;
+}
+.mentor-markdown h1,
+.mentor-markdown h2,
+.mentor-markdown h3,
+.mentor-markdown h4 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0.85rem 0 0.4rem;
+}
+.mentor-markdown ul,
+.mentor-markdown ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+.mentor-markdown ul {
+  list-style-type: disc;
+}
+.mentor-markdown ol {
+  list-style-type: decimal;
+}
+.mentor-markdown li {
+  margin: 0.25rem 0;
+}
+.mentor-markdown pre {
+  margin: 0.65rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.55;
+  background-color: #07080d;
+  border: 1px solid var(--border-hairline);
+  color: #eef0f5;
+}
+.mentor-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #eef0f5;
+}
+.mentor-markdown pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+.mentor-markdown a {
+  color: #60a5fa;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+html.light .mentor-markdown pre {
+  background-color: #eceff4;
+  color: #111827;
+}
+html.light .mentor-markdown code {
+  background-color: rgba(17, 24, 39, 0.08);
+  color: #111827;
+}
+html.light .mentor-markdown a {
+  color: #2563eb;
+}
+
 .brand-mark-tile {
   fill: #1a1e28;
   stroke: rgba(238, 240, 245, 0.14);

@@ -1,11 +1,12 @@
 // src/pages/ChatPage.jsx
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   ArrowLeft,
   Send,
+  Square,
   Bot,
   User,
   ShieldCheck,
@@ -15,12 +16,16 @@ import {
   GraduationCap,
   Target,
   Users,
+  RotateCcw,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
 import Spinner from '../components/common/Spinner';
 import { useRoadmapDetail } from '../hooks/useRoadmapDetail';
 import { useChat } from '../hooks/useChat';
-import { MENTOR_PERSONAS } from '../lib/constants';
+import { useSettings } from '../hooks/useSettings';
+import { MENTOR_PERSONAS, getMilestoneLabel } from '../lib/constants';
 
 const PERSONA_ICONS = {
   tutor: GraduationCap,
@@ -28,46 +33,118 @@ const PERSONA_ICONS = {
   peer: Users,
 };
 
-const QUICK_PROMPTS = [
-  'Give me practical implementation tips for this milestone',
-  'Recommend 2 mini-project ideas to practice',
-  'Explain the core concept in plain English with an analogy',
-  'Quiz me with a scenario question',
-  'How do I debug common runtime pitfalls?',
-];
-
 export default function ChatPage() {
   const { id } = useParams();
   const { roadmap, milestones, loading: roadmapLoading } = useRoadmapDetail(id);
+  const { settings } = useSettings();
 
-  const activeMilestone = milestones.find((m) => !m.is_completed) || milestones[0];
-
-  const { messages, isTyping, loading: chatLoading, sendMessage } = useChat(
-    id,
-    roadmap?.title,
-    roadmap?.goal_summary,
-    activeMilestone?.title
+  const defaultActiveMilestone = useMemo(
+    () => milestones.find((m) => !m.is_completed) || milestones[0] || null,
+    [milestones]
   );
+
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState('');
+
+  useEffect(() => {
+    setSelectedMilestoneId('');
+  }, [id]);
+  const activeMilestone = useMemo(() => {
+    if (selectedMilestoneId) {
+      return milestones.find((m) => m.id === selectedMilestoneId) || defaultActiveMilestone;
+    }
+    return defaultActiveMilestone;
+  }, [milestones, selectedMilestoneId, defaultActiveMilestone]);
+
+  const roadmapContext = useMemo(() => {
+    const completedCount = milestones.filter((m) => m.is_completed).length;
+    const progressPercent =
+      milestones.length > 0 ? Math.round((completedCount / milestones.length) * 100) : 0;
+    const deliverables = activeMilestone?.deliverables || [];
+    const completedTaskTitles = deliverables.filter((d) => d.is_completed).map((d) => d.title);
+    const pendingTaskTitles = deliverables.filter((d) => !d.is_completed).map((d) => d.title);
+
+    return {
+      title: roadmap?.title || 'Learning Blueprint',
+      goalSummary: roadmap?.goal_summary || '',
+      overallProgressPercent: progressPercent,
+      activeMilestone: activeMilestone?.title || 'General curriculum',
+      milestoneDescription: activeMilestone?.description || '',
+      learningObjectives: activeMilestone?.learning_objectives || [],
+      completedTaskTitles,
+      pendingTaskTitles,
+      practicalExercises: activeMilestone?.practical_exercises || [],
+      projects: activeMilestone?.projects || [],
+    };
+  }, [roadmap, milestones, activeMilestone]);
+
+  const {
+    messages,
+    isTyping,
+    loading: chatLoading,
+    errorMessage,
+    sendMessage,
+    stopGenerating,
+    clearMessages,
+    retryLastMessage,
+  } = useChat(id, roadmapContext);
 
   const [inputText, setInputText] = useState('');
   const [persona, setPersona] = useState('tutor');
+  const [hasEditedPersona, setHasEditedPersona] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
 
   const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  // Sync default persona from user settings until manually changed in chat
+  useEffect(() => {
+    if (!hasEditedPersona && settings?.mentor_persona) {
+      setPersona(settings.mentor_persona);
+    }
+  }, [settings?.mentor_persona, hasEditedPersona]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, isTyping]);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isTyping, errorMessage]);
+
+  const quickPrompts = useMemo(() => {
+    const nextDeliverable = roadmapContext.pendingTaskTitles?.[0];
+    const focusTitle = activeMilestone?.title || 'this milestone';
+
+    const list = [];
+    if (nextDeliverable) {
+      list.push(`Walk me through: "${nextDeliverable}"`);
+    }
+    list.push(
+      `Break down "${focusTitle}" into a focused 45-min plan`,
+      `Explain the core concept of "${focusTitle}" with an analogy`,
+      `Quiz me with a realistic scenario question`,
+      `What common mistakes should I avoid here?`
+    );
+    return list;
+  }, [activeMilestone, roadmapContext.pendingTaskTitles]);
+
+  const resizeTextarea = (el) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  };
 
   const handleSend = (text) => {
-    const query = text || inputText;
+    const query = typeof text === 'string' ? text : inputText;
     if (!query.trim() || isTyping) return;
     sendMessage(query, persona);
     setInputText('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
   };
 
   const handleCopyMessage = (msgId, text) => {
@@ -87,12 +164,19 @@ export default function ChatPage() {
     );
   }
 
+  const lastAssistantIdx = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'assistant') return i;
+    }
+    return -1;
+  })();
+
   return (
     <Layout>
-      <div className="flex flex-col h-[calc(100vh-9.5rem)] max-w-4xl mx-auto rounded-2xl bg-[#11141c] border border-white/[0.1] overflow-hidden">
+      <div className="flex flex-col h-[calc(100dvh-11.25rem)] md:h-[calc(100dvh-8.75rem)] max-w-4xl mx-auto rounded-2xl bg-[#11141c] border border-white/[0.1] overflow-hidden">
         {/* Studio Header */}
-        <div className="px-4 py-3 bg-[#07080d] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="px-4 py-3 bg-[#07080d] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <Link
               to={`/roadmap/${roadmap?.id || id}`}
               className="w-8 h-8 rounded-lg flex items-center justify-center text-[#7a8296] hover:text-[#eef0f5] hover:bg-[#1a1e28] border border-white/[0.08] transition-colors shrink-0 focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -101,23 +185,48 @@ export default function ChatPage() {
             >
               <ArrowLeft className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </Link>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-[#4cc38a] shrink-0" aria-hidden="true" />
-                <h1 className="text-sm font-medium text-[#eef0f5] truncate max-w-[200px] sm:max-w-xs">
+                <h1 className="text-sm font-medium text-[#eef0f5] truncate">
                   {roadmap?.title || 'AI Mentor'}
                 </h1>
               </div>
-              <p className="text-xs font-mono text-[#7a8296] truncate max-w-xs sm:max-w-md">
-                Context · {activeMilestone?.title || 'General curriculum'}
-              </p>
+
+              {milestones.length > 1 ? (
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="text-[11px] font-mono text-[#7a8296] shrink-0">Focus:</span>
+                  <select
+                    aria-label="Select focus milestone"
+                    value={activeMilestone?.id || ''}
+                    onChange={(e) => setSelectedMilestoneId(e.target.value)}
+                    className="bg-transparent text-[11px] font-mono text-[#a3a9b8] hover:text-[#eef0f5] focus:outline-none truncate max-w-[220px] sm:max-w-xs cursor-pointer"
+                  >
+                    {milestones.map((m, idx) => (
+                      <option
+                        key={m.id}
+                        value={m.id}
+                        className="bg-[#11141c] text-[#eef0f5]"
+                      >
+                        {getMilestoneLabel(m.estimated_week_offset || idx + 1, roadmap?.pacing)} ·{' '}
+                        {m.title}
+                        {m.is_completed ? ' ✓' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <p className="text-xs font-mono text-[#7a8296] truncate">
+                  Context · {activeMilestone?.title || 'General curriculum'}
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-1.5 text-[#7a8296] font-mono text-xs">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden lg:flex items-center gap-1.5 text-[#7a8296] font-mono text-xs mr-1">
               <ShieldCheck className="w-3.5 h-3.5 text-[#4cc38a]" strokeWidth={1.5} aria-hidden="true" />
-              <span>Context locked</span>
+              <span>{roadmapContext.overallProgressPercent}% synced</span>
             </div>
 
             {/* Persona Switcher */}
@@ -135,8 +244,12 @@ export default function ChatPage() {
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    onClick={() => setPersona(p.value)}
-                    className={`h-7 px-2.5 text-xs font-medium flex items-center gap-1.5 seg-tab ${
+                    onClick={() => {
+                      setHasEditedPersona(true);
+                      setPersona(p.value);
+                    }}
+                    title={p.label}
+                    className={`h-7 px-2 sm:px-2.5 text-xs font-medium flex items-center gap-1.5 seg-tab ${
                       active ? 'seg-tab-active' : ''
                     }`}
                   >
@@ -146,27 +259,43 @@ export default function ChatPage() {
                 );
               })}
             </div>
+
+            {messages.length > 0 && (
+              <button
+                type="button"
+                disabled={isTyping}
+                onClick={clearMessages}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#7a8296] hover:text-rose-400 hover:bg-[#1a1e28] border border-white/[0.08] transition-colors disabled:opacity-40"
+                title="Clear conversation"
+                aria-label="Clear conversation"
+              >
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Message Stream */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {messages.length === 0 && (
-            <div className="py-12 text-center space-y-3 max-w-md mx-auto">
-              <div className="w-10 h-10 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-[#a3a9b8] flex items-center justify-center mx-auto">
+            <div className="py-10 text-center space-y-3 max-w-md mx-auto">
+              <div className="w-10 h-10 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-blue-400 flex items-center justify-center mx-auto">
                 <Bot className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <h2 className="text-base font-medium text-[#eef0f5]">Technical mentor ready</h2>
               <p className="text-xs text-[#7a8296] leading-relaxed">
-                Ask questions about{' '}
-                <strong className="text-[#eef0f5] font-medium">{activeMilestone?.title}</strong>,
-                request practice exercises, or verify architectural decisions.
+                Context locked to{' '}
+                <strong className="text-[#eef0f5] font-medium">{activeMilestone?.title}</strong>
+                {roadmapContext.pendingTaskTitles.length > 0
+                  ? ` (${roadmapContext.pendingTaskTitles.length} pending deliverables). Ask about concepts, debugging, or exercises.`
+                  : '. Ask questions, request practice tasks, or verify your understanding.'}
               </p>
             </div>
           )}
 
-          {messages.map((msg) => {
+          {messages.map((msg, idx) => {
             const isUser = msg.role === 'user';
+            const isLastAssistant = !isUser && idx === lastAssistantIdx;
             return (
               <div
                 key={msg.id}
@@ -185,33 +314,47 @@ export default function ChatPage() {
                   }`}
                 >
                   {isUser ? (
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                   ) : (
-                    <div className="prose prose-invert prose-xs max-w-none space-y-2 text-[#a3a9b8]">
+                    <div className="mentor-markdown max-w-none text-[#a3a9b8]">
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
                     </div>
                   )}
 
                   <div className="flex items-center justify-between gap-3 mt-2 pt-1.5 border-t border-white/[0.06] text-[11px] text-[#7a8296] font-mono">
                     {!isUser && (
-                      <button
-                        type="button"
-                        onClick={() => handleCopyMessage(msg.id, msg.content)}
-                        className="text-[#7a8296] hover:text-[#eef0f5] flex items-center gap-1 transition-colors"
-                        title="Copy message text"
-                      >
-                        {copiedId === msg.id ? (
-                          <>
-                            <Check className="w-3 h-3 text-[#4cc38a]" strokeWidth={1.5} aria-hidden="true" />
-                            <span className="text-[#4cc38a]">Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
-                            <span>Copy</span>
-                          </>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMessage(msg.id, msg.content)}
+                          className="text-[#7a8296] hover:text-[#eef0f5] flex items-center gap-1 transition-colors"
+                          title="Copy message text"
+                        >
+                          {copiedId === msg.id ? (
+                            <>
+                              <Check className="w-3 h-3 text-[#4cc38a]" strokeWidth={1.5} aria-hidden="true" />
+                              <span className="text-[#4cc38a]">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+
+                        {isLastAssistant && !isTyping && (
+                          <button
+                            type="button"
+                            onClick={() => retryLastMessage(persona)}
+                            className="text-[#7a8296] hover:text-[#eef0f5] flex items-center gap-1 transition-colors"
+                            title="Regenerate response"
+                          >
+                            <RotateCcw className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                            <span>Regenerate</span>
+                          </button>
                         )}
-                      </button>
+                      </div>
                     )}
                     <span className="ml-auto tnum">
                       {new Date(msg.created_at).toLocaleTimeString([], {
@@ -230,7 +373,7 @@ export default function ChatPage() {
             );
           })}
 
-          {isTyping && (
+          {isTyping && messages[messages.length - 1]?.role !== 'assistant' && (
             <div className="flex gap-3 justify-start">
               <div className="w-7 h-7 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
                 <Bot className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
@@ -242,18 +385,39 @@ export default function ChatPage() {
             </div>
           )}
 
+          {errorMessage && (
+            <div
+              className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-rose-300"
+              role="alert"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#e5484d]" strokeWidth={1.5} aria-hidden="true" />
+                <span>{errorMessage}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => retryLastMessage(persona)}
+                className="btn-secondary text-xs h-7 px-3 shrink-0 self-end sm:self-center"
+              >
+                <RotateCcw className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                Retry
+              </button>
+            </div>
+          )}
+
           <div ref={messagesEndRef} />
         </div>
 
         {/* Quick Prompts Bar */}
-        <div className="px-4 py-2.5 bg-[#07080d] border-t border-white/[0.08] flex items-center gap-2 overflow-x-auto shrink-0">
+        <div className="px-4 py-2 bg-[#07080d] border-t border-white/[0.08] flex items-center gap-2 overflow-x-auto shrink-0">
           <Terminal className="w-3.5 h-3.5 text-[#7a8296] shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          {QUICK_PROMPTS.map((prompt) => (
+          {quickPrompts.map((prompt) => (
             <button
               key={prompt}
               type="button"
+              disabled={isTyping}
               onClick={() => handleSend(prompt)}
-              className="text-xs text-[#a3a9b8] hover:text-[#eef0f5] bg-[#11141c] hover:bg-[#1a1e28] border border-white/[0.08] rounded-lg px-2.5 h-7 whitespace-nowrap transition-colors shrink-0 font-mono"
+              className="text-xs text-[#a3a9b8] hover:text-[#eef0f5] bg-[#11141c] hover:bg-[#1a1e28] border border-white/[0.08] rounded-lg px-2.5 h-7 whitespace-nowrap transition-colors shrink-0 font-mono disabled:opacity-40"
             >
               {prompt}
             </button>
@@ -261,33 +425,50 @@ export default function ChatPage() {
         </div>
 
         {/* Input Bar */}
-        <div className="p-3.5 sm:p-4 bg-[#11141c] border-t border-white/[0.08] shrink-0">
+        <div className="p-3 sm:p-4 bg-[#11141c] border-t border-white/[0.08] shrink-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSend();
             }}
-            className="flex items-center gap-2"
+            className="flex items-end gap-2"
           >
-            <input
+            <textarea
+              ref={textareaRef}
               id="chat-message-input"
               name="message"
-              type="text"
+              rows={1}
               autoComplete="off"
               value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              placeholder="Ask mentor about your active milestone…"
-              className="input-field text-xs sm:text-sm h-10"
+              onChange={(e) => {
+                setInputText(e.target.value);
+                resizeTextarea(e.target);
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={`Ask about ${activeMilestone?.title || 'your active milestone'}… (Enter to send)`}
+              className="input-field text-xs sm:text-sm min-h-[40px] max-h-32 py-2.5 resize-none"
               aria-label="Message to mentor"
             />
-            <button
-              type="submit"
-              disabled={!inputText.trim() || isTyping}
-              className="btn-primary h-10 px-4 shrink-0 disabled:opacity-40"
-              aria-label="Send message"
-            >
-              <Send className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            </button>
+            {isTyping ? (
+              <button
+                type="button"
+                onClick={stopGenerating}
+                className="btn-secondary h-10 px-3.5 shrink-0 text-rose-400 border-rose-500/30"
+                title="Stop generating"
+                aria-label="Stop generating"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!inputText.trim()}
+                className="btn-primary h-10 px-4 shrink-0 disabled:opacity-40"
+                aria-label="Send message"
+              >
+                <Send className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            )}
           </form>
         </div>
       </div>
