@@ -11,24 +11,6 @@ import {
 
 export { DEFAULT_BLUEPRINT_MODEL };
 
-const RETIRED_MODELS = new Set([
-  'gemini-2.5-pro',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-]);
-
-const MODEL_FALLBACK_ORDER = [
-  'gemini-3.5-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-flash-lite-latest',
-  'gemini-3.8-flash',
-  'gemini-flash-latest',
-  'gemini-3.1-pro-preview',
-  'gemini-3-flash-preview',
-];
-
 function delayMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -55,23 +37,6 @@ const RESOURCE_TYPES_CANONICAL = {
   docs: 'docs',
   project: 'project',
 };
-
-// Optional local-dev key helper (only via env var; production uses Supabase secrets)
-export function getGeminiApiKey() {
-  const envKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (envKey && !envKey.includes('your-gemini-api-key') && envKey.trim().length > 10) {
-    return envKey.trim();
-  }
-  return '';
-}
-
-export function setGeminiApiKey(key) {
-  if (key && key.trim()) {
-    localStorage.setItem('milestone_gemini_api_key', key.trim());
-  } else {
-    localStorage.removeItem('milestone_gemini_api_key');
-  }
-}
 
 export function generateUUID() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -104,29 +69,6 @@ export async function generateBlueprintTitleWithAI({ goal }) {
         }
       } catch (err) {
         console.warn(`generate_title proxy attempt ${attempt + 1} notice:`, err.message);
-      }
-    }
-
-    if (getGeminiApiKey()) {
-      try {
-        const prompt = `Create a simple, clean, natural course title (maximum 4 words, plain everyday wording, no colons) for this learning goal:
-"${cleanGoal}"
-Return ONLY valid JSON: {"title": "Short Clean Title"}`;
-        const { text } = await callDirectGeminiApi({
-          prompt,
-          systemInstruction: 'Return valid JSON only: {"title": string}.',
-          temperature: 0.2,
-          expectJson: true,
-          timeoutMs: 20000,
-          preferredModel: DEFAULT_BLUEPRINT_MODEL,
-          maxOutputTokens: 2048,
-        });
-        const parsed = safeParseJson(text);
-        if (parsed?.title && String(parsed.title).trim()) {
-          return String(parsed.title).trim();
-        }
-      } catch (err) {
-        console.warn(`generate_title direct attempt ${attempt + 1} notice:`, err.message);
       }
     }
 
@@ -178,42 +120,6 @@ function getSupabaseConfig() {
       import.meta.env.VITE_SUPABASE_ANON_KEY) ||
     'sb_publishable_AS_HS4FR0UicXljopFyJiQ_tucyBqeA';
   return { url, anonKey };
-}
-
-function safeParseJson(raw) {
-  if (!raw || typeof raw !== 'string') return null;
-  let clean = raw.trim();
-
-  if (clean.startsWith('```')) {
-    clean = clean.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  }
-
-  try {
-    return JSON.parse(clean);
-  } catch (err) {
-    const firstBrace = clean.indexOf('{');
-    const lastBrace = clean.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-      const candidate = clean.substring(firstBrace, lastBrace + 1);
-      try {
-        return JSON.parse(candidate);
-      } catch {
-        try {
-          return JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1'));
-        } catch (innerErr) {
-          console.warn('JSON substring parse error:', innerErr.message);
-        }
-      }
-    }
-    throw err;
-  }
-}
-
-function buildModelChain(preferredModel) {
-  const cleanFirst = preferredModel ? String(preferredModel).replace(/^models\//, '') : '';
-  const safeFirst =
-    cleanFirst && !RETIRED_MODELS.has(cleanFirst) ? cleanFirst : DEFAULT_BLUEPRINT_MODEL;
-  return [safeFirst, ...MODEL_FALLBACK_ORDER.filter((m) => m !== safeFirst)];
 }
 
 async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
@@ -277,91 +183,6 @@ async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
   }
 }
 
-async function callDirectGeminiApi({
-  prompt,
-  systemInstruction,
-  contents,
-  temperature = 0.3,
-  expectJson = false,
-  timeoutMs = 95000,
-  preferredModel = DEFAULT_BLUEPRINT_MODEL,
-  maxOutputTokens = 65536,
-}) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    throw new Error('No Gemini API key configured locally.');
-  }
-
-  const models = buildModelChain(preferredModel);
-  const fastRetryModels = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
-  const attemptOrder = [...models, ...fastRetryModels];
-  let lastError = null;
-
-  for (let i = 0; i < attemptOrder.length; i++) {
-    const model = attemptOrder[i];
-    if (i === models.length) {
-      await delayMs(600);
-    }
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-    const body = {
-      contents: contents || [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature,
-        maxOutputTokens,
-      },
-    };
-
-    if (systemInstruction) {
-      body.system_instruction = {
-        parts: [{ text: systemInstruction }],
-      };
-    }
-
-    if (expectJson) {
-      body.generationConfig.responseMimeType = 'application/json';
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text();
-        const err = new Error(`Model ${model} HTTP ${res.status}: ${errorText.slice(0, 180)}`);
-        err.status = res.status;
-        throw err;
-      }
-
-      const json = await res.json();
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (!text.trim()) {
-        throw new Error(`Model ${model} returned an empty response.`);
-      }
-
-      return { text, modelUsed: model };
-    } catch (err) {
-      const normalizedErr =
-        err.name === 'AbortError'
-          ? new Error(`Model ${model} timed out after ${Math.round(timeoutMs / 1000)}s.`)
-          : err;
-      lastError = normalizedErr;
-      console.warn(`[blueprint] Direct model ${model} notice:`, normalizedErr.message);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  throw new Error(sanitizeUserErrorMessage(lastError?.message));
-}
-
 // ---------------------------------------------------------------------------
 // 1. Duration Estimator (temperature 0.2, JSON)
 // ---------------------------------------------------------------------------
@@ -405,39 +226,6 @@ export async function estimateDurationWithAI({ goal, model = DEFAULT_BLUEPRINT_M
       } catch (edgeErr) {
         lastErr = edgeErr;
         console.warn(`estimate-duration attempt ${attempt + 1} notice:`, edgeErr.message);
-      }
-    }
-
-    if (getGeminiApiKey()) {
-      try {
-        const prompt = `You are an expert learning strategist. Analyze this learning goal and estimate a realistic duration in months for someone to achieve it with consistent study sessions.
-
-Learning Goal: "${cleanGoal}"
-
-Return ONLY valid JSON with this exact structure:
-{"recommended_months": 3, "reasoning": "Brief explanation of why this duration is realistic and what factors you considered."}`;
-
-        const { text, modelUsed } = await callDirectGeminiApi({
-          prompt,
-          systemInstruction:
-            'You are an expert learning strategist. Output valid JSON only matching {"recommended_months": number, "reasoning": string}.',
-          temperature: 0.2,
-          expectJson: true,
-          timeoutMs: 45000,
-          preferredModel: model,
-          maxOutputTokens: 2048,
-        });
-
-        const parsed = safeParseJson(text);
-        if (parsed && typeof parsed.recommended_months === 'number') {
-          return {
-            recommended_months: Math.min(24, Math.max(1, Math.round(parsed.recommended_months))),
-            reasoning: parsed.reasoning || '',
-            model_used: modelUsed,
-          };
-        }
-      } catch (directErr) {
-        lastErr = directErr;
       }
     }
 
@@ -710,19 +498,6 @@ async function executeCompileChunk({
     }
   }
 
-  if (getGeminiApiKey()) {
-    const { text, modelUsed } = await callDirectGeminiApi({
-      prompt,
-      systemInstruction,
-      temperature: 0.3,
-      expectJson: true,
-      timeoutMs: 95000,
-      preferredModel: model,
-      maxOutputTokens: 65536,
-    });
-    return { data: safeParseJson(text), modelUsed };
-  }
-
   if (proxyError) {
     throw new Error(sanitizeUserErrorMessage(proxyError.message));
   }
@@ -938,53 +713,6 @@ async function invokeLegacyGeminiAction(action, payload) {
       }
     } catch (edgeErr) {
       console.warn(`Supabase edge function notice (${action}):`, edgeErr.message);
-    }
-  }
-
-  if (getGeminiApiKey()) {
-    try {
-      if (action === 'chat') {
-        const { messages, roadmap_title, goal_summary, active_milestone, persona, model, gemini_model } = payload;
-        const resolvedModel = model || gemini_model || 'gemini-3.5-flash';
-        const personaInstructions = {
-          tutor: 'Act as a Socratic Tutor: ask probing questions, guide step-by-step, explain conceptual mental models.',
-          coach: 'Act as a Strict Accountability Coach: focus on implementation, zero excuses, high standards, timeboxing.',
-          peer: 'Act as an Encouraging Peer: empathetic, relatable, share anecdotal analogies, celebrate wins.',
-        };
-        const systemInstruction = `You are the dedicated AI Mentor for "${roadmap_title}".
-Context: ${goal_summary}. Active Milestone: ${active_milestone || 'General Curriculum'}.
-Persona: ${personaInstructions[persona] || personaInstructions.tutor}
-Stay strictly within "${roadmap_title}" and format answers cleanly with Markdown.`;
-
-        const contents = (messages || []).map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        }));
-
-        const { text } = await callDirectGeminiApi({
-          systemInstruction,
-          contents,
-          temperature: 0.7,
-          expectJson: false,
-          preferredModel: resolvedModel,
-          maxOutputTokens: 2048,
-        });
-        return { content: text };
-      }
-
-      if (action === 'micro_quiz') {
-        const { milestone_title, milestone_description } = payload;
-        const prompt = `Generate a 3-question multiple choice verification quiz for Milestone "${milestone_title}" (${milestone_description}). Return JSON: {"questions": [{"id": "q1", "question": "...", "options": ["A","B","C","D"], "correct_index": 0, "explanation": "..."}]}`;
-        const { text } = await callDirectGeminiApi({
-          prompt,
-          systemInstruction: 'Output valid JSON quiz only.',
-          temperature: 0.3,
-          expectJson: true,
-        });
-        return safeParseJson(text);
-      }
-    } catch (directErr) {
-      console.warn(`Direct fallback notice (${action}):`, directErr.message);
     }
   }
 

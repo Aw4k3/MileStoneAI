@@ -2,14 +2,9 @@
 // Milestone AI: Context-Aware Streaming AI Mentor Edge Function
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
 
 const PERSONA_INSTRUCTIONS: Record<string, string> = {
   tutor:
@@ -28,13 +23,6 @@ const CANDIDATE_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-pro-preview",
 ];
-
-function jsonError(error: string, status: number) {
-  return new Response(JSON.stringify({ error }), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
 
 function normalizeConversation(chatHistory: any[], latestMessage: string) {
   const rawTurns: { role: "user" | "model"; text: string }[] = [];
@@ -79,17 +67,27 @@ function normalizeConversation(chatHistory: any[], latestMessage: string) {
 }
 
 serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   if (req.method !== "POST") {
-    return jsonError("Method not allowed", 405);
+    return jsonResponse({ error: "Method not allowed" }, 405, corsHeaders);
+  }
+
+  const authCheck = await requireAuthenticatedUser(req, corsHeaders, 30);
+  if ("errorResponse" in authCheck) {
+    return authCheck.errorResponse;
   }
 
   if (!GEMINI_API_KEY) {
-    return jsonError("GEMINI_API_KEY secret is not configured on Supabase.", 500);
+    return jsonResponse({ error: "GEMINI_API_KEY secret is not configured on Supabase." }, 500, corsHeaders);
   }
+
+  const jsonError = (error: string, status: number) =>
+    jsonResponse({ error }, status, corsHeaders);
 
   try {
     const payload = await req.json();

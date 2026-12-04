@@ -3,28 +3,32 @@
 // Internal Model: gemini-2.5-flash (with robust fallback)
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
 serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405, corsHeaders);
+  }
+
+  const authCheck = await requireAuthenticatedUser(req, corsHeaders, 20);
+  if ("errorResponse" in authCheck) {
+    return authCheck.errorResponse;
+  }
+
   try {
-    const { goal } = await req.json();
+    const bodyJson = await req.json();
+    const goal = String(bodyJson?.goal || "").trim().slice(0, 500);
 
     if (!goal) {
-      return new Response(JSON.stringify({ error: "Missing 'goal' in request payload." }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Missing 'goal' in request payload." }, 400, corsHeaders);
     }
 
     if (!GEMINI_API_KEY) {

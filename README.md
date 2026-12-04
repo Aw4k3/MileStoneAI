@@ -97,11 +97,11 @@ npm install
 ```
 
 ### 3. Environment Variables
-Create a `.env.local` file in the project root:
+Create a `.env.local` file in the project root (keep `GEMINI_API_KEY` exclusively in Supabase Secrets—never use `VITE_GEMINI_API_KEY` on the client):
 ```ini
 VITE_SUPABASE_URL=https://your-project-ref.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-VITE_GEMINI_API_KEY=your-gemini-api-key # Optional fallback for direct client mode
+VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 ```
 
 ### 4. Database Setup

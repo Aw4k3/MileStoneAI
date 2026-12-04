@@ -28,6 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import BrandMark from '../components/common/BrandMark';
+import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
 
 const PITCH_SLIDES = [
   {
@@ -430,6 +432,7 @@ const TECH_ENDPOINTS = [
     },
     curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/estimate-duration \\
   -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{"goal": "Learn Full-Stack Development with Rust and React"}'`,
   },
   {
@@ -478,6 +481,7 @@ const TECH_ENDPOINTS = [
     },
     curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/generate-roadmap \\
   -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{"goal": "Master Machine Learning Engineering", "targetMonths": 4, "skillLevel": "Intermediate"}'`,
   },
   {
@@ -506,6 +510,7 @@ const TECH_ENDPOINTS = [
     response: 'data: {"chunk": "Start with "}\ndata: {"chunk": "Khan Academy\'s Multivariable Calculus section…"}\ndata: [DONE]',
     curl: `curl -N -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/chat-mentor \\
   -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{
     "roadmapContext": {"title": "Machine Learning", "overallProgressPercent": 35, "activeMilestone": "Math Foundations", "completedTaskTitles": [], "pendingTaskTitles": []},
     "chatHistory": [],
@@ -542,6 +547,7 @@ const TEAM_MEMBERS = [
 ];
 
 export default function DocsPage() {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('pitch');
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [copiedKey, setCopiedKey] = useState('');
@@ -570,9 +576,35 @@ export default function DocsPage() {
     setIsPinging(true);
     const startTime = performance.now();
     try {
-      const res = await fetch('https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/estimate-duration', {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      if (!user || !accessToken) {
+        setProbeResult({
+          status: 'auth_required',
+          statusCode: 401,
+          durationMs: Math.round(performance.now() - startTime),
+          data: {
+            security: 'JWT authentication enforced',
+            message: 'Sign in to execute live AI Edge Function telemetry probes.',
+          },
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      const supabaseUrl =
+        import.meta.env.VITE_SUPABASE_URL || 'https://pgoeqctzvbzwhafcrcvq.supabase.co';
+      const anonKey =
+        import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_AS_HS4FR0UicXljopFyJiQ_tucyBqeA';
+
+      const res = await fetch(`${supabaseUrl}/functions/v1/estimate-duration`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: anonKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({ goal: 'Health Check Probe: Rust & React' }),
       });
       const durationMs = Math.round(performance.now() - startTime);
@@ -1039,8 +1071,14 @@ export default function DocsPage() {
                 <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-[#eef0f5] flex items-center gap-1.5 tnum">
-                      <CheckCircle2 className="w-4 h-4 text-[#4cc38a]" strokeWidth={1.5} />
-                      Live probe response ({probeResult.durationMs}ms)
+                      {probeResult.status === 'auth_required' ? (
+                        <Lock className="w-4 h-4 text-amber-400" strokeWidth={1.5} />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-[#4cc38a]" strokeWidth={1.5} />
+                      )}
+                      {probeResult.status === 'auth_required'
+                        ? 'Endpoint protected (401 Auth Required)'
+                        : `Live probe response (${probeResult.durationMs}ms)`}
                     </span>
                     <span className="text-[#7a8296] font-mono">{probeResult.timestamp}</span>
                   </div>

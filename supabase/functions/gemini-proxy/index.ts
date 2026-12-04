@@ -3,14 +3,25 @@
 // Powered by Supabase secrets GEMINI_API_KEY and Google Gemini 2.5 Flash (with multi-model failover)
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+const corsHeaders: Record<string, string> = {
+  "Content-Type": "application/json",
 };
+
+function withCors(response: Response, reqCorsHeaders: Record<string, string>): Response {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(reqCorsHeaders)) {
+    headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 interface RequestBody {
   action:
@@ -27,9 +38,20 @@ interface RequestBody {
 }
 
 serve(async (req: Request) => {
+  const reqCorsHeaders = buildCorsHeaders(req);
+
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: reqCorsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405, reqCorsHeaders);
+  }
+
+  const authCheck = await requireAuthenticatedUser(req, reqCorsHeaders, 30);
+  if ("errorResponse" in authCheck) {
+    return authCheck.errorResponse;
   }
 
   try {
@@ -43,48 +65,58 @@ serve(async (req: Request) => {
 
     // If no API key configured, return fallback response
     if (!GEMINI_API_KEY) {
-      return handleMissingApiKeyFallback(action, payload);
+      return withCors(handleMissingApiKeyFallback(action, payload), reqCorsHeaders);
     }
 
+    let innerResponse: Response;
     switch (action) {
       case "generate_title":
-        return await handleGenerateTitle(payload);
+        innerResponse = await handleGenerateTitle(payload);
+        break;
 
       case "suggest_titles":
-        return await handleSuggestTitles(payload, modelTier);
+        innerResponse = await handleSuggestTitles(payload, modelTier);
+        break;
 
       case "generate_roadmap":
-        return await handleGenerateRoadmap(payload, modelTier);
+        innerResponse = await handleGenerateRoadmap(payload, modelTier);
+        break;
 
       case "chat":
-        return await handleChat(payload, modelTier);
+        innerResponse = await handleChat(payload, modelTier);
+        break;
 
       case "micro_quiz":
-        return await handleMicroQuiz(payload, modelTier);
+        innerResponse = await handleMicroQuiz(payload, modelTier);
+        break;
 
       case "estimate_duration":
-        return await handleEstimateDuration(payload, modelTier);
+        innerResponse = await handleEstimateDuration(payload, modelTier);
+        break;
 
       case "estimate_pathway_duration":
-        return await handleEstimatePathwayDuration(payload);
+        innerResponse = await handleEstimatePathwayDuration(payload);
+        break;
 
       case "compile_pathway":
-        return await handleCompilePathway(payload);
+        innerResponse = await handleCompilePathway(payload);
+        break;
 
       case "rebalance":
-        return await handleRebalance(payload, modelTier);
+        innerResponse = await handleRebalance(payload, modelTier);
+        break;
 
       default:
-        return new Response(
-          JSON.stringify({ error: `Unknown action: ${action}` }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return jsonResponse({ error: `Unknown action: ${action}` }, 400, reqCorsHeaders);
     }
+
+    return withCors(innerResponse, reqCorsHeaders);
   } catch (error: any) {
     console.error("Gemini Proxy Error:", error.message);
-    return new Response(
-      JSON.stringify({ error: error.message || "Internal Edge Function Error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    return jsonResponse(
+      { error: error.message || "Internal Edge Function Error" },
+      500,
+      reqCorsHeaders
     );
   }
 });

@@ -3,23 +3,33 @@
 // Internal Model: gemini-2.5-flash (with robust fallback)
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
 serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405, corsHeaders);
+  }
+
+  const authCheck = await requireAuthenticatedUser(req, corsHeaders, 15);
+  if ("errorResponse" in authCheck) {
+    return authCheck.errorResponse;
+  }
+
+  if (!GEMINI_API_KEY) {
+    return jsonResponse({ error: "GEMINI_API_KEY secret is not configured." }, 500, corsHeaders);
+  }
+
   try {
     const payload = await req.json();
-    const goal = payload.goal || payload.title || "";
+    const goal = String(payload?.goal || payload?.title || "").trim().slice(0, 500);
     const targetMonths = payload.targetMonths || payload.duration_months || 3;
     const skillLevel = payload.skillLevel || payload.difficulty || "Intermediate";
 
