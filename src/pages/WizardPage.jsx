@@ -732,33 +732,33 @@ export default function WizardPage() {
                 </div>
 
                 {/* Specification Summary */}
-                <div className="p-5 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-4">
+                <div className="p-4 sm:p-5 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-4">
                   <div>
                     <span className="text-xs font-mono text-[#7a8296] block">Learning goal</span>
-                    <p className="text-xs sm:text-sm text-[#eef0f5] mt-1 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-[#eef0f5] mt-1 leading-relaxed break-words">
                       {goal}
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3 pt-4 border-t border-white/[0.08] tnum">
-                    <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08]">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-4 border-t border-white/[0.08] tnum">
+                    <div className="min-w-0 p-3 rounded-lg bg-[#11141c] border border-white/[0.08]">
                       <span className="text-[#7a8296] text-xs font-mono block">Duration</span>
-                      <p className="text-[#eef0f5] font-medium text-sm mt-1">
+                      <p className="text-[#eef0f5] font-medium text-xs sm:text-sm mt-1 break-words">
                         {durationMonths} {durationMonths === 1 ? 'Month' : 'Months'}
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08]">
+                    <div className="min-w-0 p-3 rounded-lg bg-[#11141c] border border-white/[0.08]">
                       <span className="text-[#7a8296] text-xs font-mono block">Frequency</span>
-                      <p className="text-[#eef0f5] font-medium text-sm mt-1">
+                      <p className="text-[#eef0f5] font-medium text-xs sm:text-sm mt-1 break-words">
                         {getPacingLabel(pacing)}
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08]">
+                    <div className="min-w-0 p-3 rounded-lg bg-[#11141c] border border-white/[0.08]">
                       <span className="text-[#7a8296] text-xs font-mono block">Milestones</span>
-                      <p className="text-blue-400 font-medium text-sm mt-1 font-mono">
-                        {automatedMilestones} checkpoints
+                      <p className="text-blue-400 font-medium text-xs sm:text-sm mt-1 font-mono break-words">
+                        {automatedMilestones} {automatedMilestones === 1 ? 'checkpoint' : 'checkpoints'}
                       </p>
                     </div>
                   </div>
