@@ -1,12 +1,11 @@
 // src/hooks/useChat.js
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { DEFAULT_BLUEPRINT_MODEL } from '../lib/constants';
 import { sendMentorMessage } from '../lib/gemini';
 import { MOCK_CHAT_MESSAGES } from '../lib/mockData';
 
-const DEFAULT_SUPABASE_URL = 'https://pgoeqctzvbzwhafcrcvq.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_AS_HS4FR0UicXljopFyJiQ_tucyBqeA';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function getChatStorageKey(userId, roadmapId) {
@@ -31,25 +30,11 @@ function saveStoredChat(userId, roadmapId, list) {
   }
 }
 
-function getSupabaseEndpointConfig() {
-  const url =
-    (import.meta.env.VITE_SUPABASE_URL &&
-      !import.meta.env.VITE_SUPABASE_URL.includes('YOUR_PROJECT') &&
-      import.meta.env.VITE_SUPABASE_URL) ||
-    DEFAULT_SUPABASE_URL;
-  const anonKey =
-    (import.meta.env.VITE_SUPABASE_ANON_KEY &&
-      !import.meta.env.VITE_SUPABASE_ANON_KEY.includes('your-anon-key') &&
-      import.meta.env.VITE_SUPABASE_ANON_KEY) ||
-    DEFAULT_SUPABASE_ANON_KEY;
-  return { url, anonKey };
-}
-
 /**
  * If a user created a blueprint offline or pre-login (localStorage only),
  * ensure its parent roadmap row exists in Supabase before inserting chat_messages.
  */
-async function syncLocalRoadmapIfMissing(userId, roadmapId, userObj) {
+async function syncLocalRoadmapIfMissing(userId, roadmapId) {
   if (!userId || !UUID_RE.test(roadmapId)) return false;
   try {
     const keys = [`milestone_ai_${userId}_roadmaps`, 'milestone_ai_guest_roadmaps'];
@@ -63,15 +48,6 @@ async function syncLocalRoadmapIfMissing(userId, roadmapId, userObj) {
       }
     }
     if (!localRm) return false;
-
-    await supabase.from('profiles').upsert(
-      {
-        id: userId,
-        display_name: userObj?.display_name || userObj?.email?.split('@')[0] || 'Adventurer',
-        avatar_url: userObj?.avatar_url || null,
-      },
-      { onConflict: 'id' }
-    );
 
     const { error } = await supabase.from('roadmaps').upsert(
       {
@@ -87,7 +63,7 @@ async function syncLocalRoadmapIfMissing(userId, roadmapId, userObj) {
         pacing: localRm.pacing || 'weekly',
         key_outcomes: Array.isArray(localRm.key_outcomes) ? localRm.key_outcomes : [],
         gemini_model: localRm.gemini_model === 'pro' ? 'pro' : 'flash',
-        ai_model: localRm.ai_model || 'gemini-3-flash-preview',
+        ai_model: localRm.ai_model || DEFAULT_BLUEPRINT_MODEL,
         status: localRm.status || 'active',
       },
       { onConflict: 'id' }
@@ -106,6 +82,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const abortControllerRef = useRef(null);
+  const abortReasonRef = useRef(null);
 
   const persistMessageToDb = useCallback(
     async (msgObj) => {
@@ -122,7 +99,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
         const { error } = await supabase.from('chat_messages').insert(row);
         if (error?.code === '23503') {
           // Foreign key missing: blueprint was saved locally; sync parent roadmap row and retry once
-          const synced = await syncLocalRoadmapIfMissing(user.id, roadmapId, user);
+          const synced = await syncLocalRoadmapIfMissing(user.id, roadmapId);
           if (synced) {
             await supabase.from('chat_messages').insert(row);
           }
@@ -187,11 +164,13 @@ export function useChat(roadmapId, roadmapContext = {}) {
   useEffect(() => {
     fetchMessages();
     return () => {
+      abortReasonRef.current = 'unmount';
       abortControllerRef.current?.abort();
     };
   }, [fetchMessages]);
 
   const stopGenerating = useCallback(() => {
+    abortReasonRef.current = 'manual';
     abortControllerRef.current?.abort();
   }, []);
 
@@ -244,11 +223,15 @@ export function useChat(roadmapId, roadmapContext = {}) {
     const botMsgId = `bot-${Date.now()}`;
     let accumulatedContent = '';
     let streamSucceeded = false;
-    let wasAborted = false;
+    let wasUserAborted = false;
 
+    abortReasonRef.current = null;
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const requestTimer = window.setTimeout(() => controller.abort(), 35000);
+    const requestTimer = window.setTimeout(() => {
+      abortReasonRef.current = 'timeout';
+      controller.abort();
+    }, 35000);
 
     const ctx = {
       title: roadmapContext?.title || 'Curriculum Blueprint',
@@ -273,7 +256,8 @@ export function useChat(roadmapId, roadmapContext = {}) {
     // 1. Primary path: Streaming chat-mentor Edge Function
     if (isSupabaseConfigured) {
       try {
-        const { url, anonKey } = getSupabaseEndpointConfig();
+        const url = supabaseUrl;
+        const anonKey = supabaseAnonKey;
         let authHeader = `Bearer ${anonKey}`;
         try {
           const { data: sessionData } = await supabase.auth.getSession();
@@ -365,7 +349,11 @@ export function useChat(roadmapId, roadmapContext = {}) {
         }
       } catch (streamErr) {
         if (streamErr?.name === 'AbortError') {
-          wasAborted = true;
+          if (abortReasonRef.current === 'timeout') {
+            console.warn('Streaming chat-mentor timed out, falling back to proxy');
+          } else {
+            wasUserAborted = true;
+          }
         } else {
           console.warn('Streaming chat-mentor notice, falling back:', streamErr?.message);
         }
@@ -377,7 +365,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
     }
 
     // 2. Fallback path: Non-streaming gemini-proxy action="chat"
-    if (!wasAborted && (!streamSucceeded || !accumulatedContent.trim())) {
+    if (!wasUserAborted && (!streamSucceeded || !accumulatedContent.trim())) {
       try {
         const aiResponse = await sendMentorMessage({
           messages: messagesWithUser.slice(-10),
@@ -449,6 +437,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
     }
 
     abortControllerRef.current = null;
+    abortReasonRef.current = null;
     setIsTyping(false);
   };
 

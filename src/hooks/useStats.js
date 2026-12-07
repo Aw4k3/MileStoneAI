@@ -1,5 +1,5 @@
 // src/hooks/useStats.js
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { BADGE_DEFINITIONS } from '../lib/constants';
@@ -19,6 +19,36 @@ function getLocalStatsKey(userId) {
 
 function getQuizCountKey(userId) {
   return userId ? `milestone_ai_${userId}_quizzes_passed` : 'milestone_ai_guest_quizzes_passed';
+}
+
+function getRewardedMilestonesKey(userId) {
+  return userId
+    ? `milestone_ai_${userId}_rewarded_milestones`
+    : 'milestone_ai_guest_rewarded_milestones';
+}
+
+function hasClaimedMilestoneReward(userId, milestoneId) {
+  if (!milestoneId) return false;
+  try {
+    const raw = localStorage.getItem(getRewardedMilestonesKey(userId));
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) && list.includes(milestoneId);
+  } catch {
+    return false;
+  }
+}
+
+function markMilestoneRewardClaimed(userId, milestoneId) {
+  if (!milestoneId) return;
+  try {
+    const key = getRewardedMilestonesKey(userId);
+    const raw = localStorage.getItem(key);
+    const list = raw ? JSON.parse(raw) : [];
+    const next = Array.isArray(list) ? [...new Set([...list, milestoneId])] : [milestoneId];
+    localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // Non-fatal
+  }
 }
 
 function getStoredStats(userId) {
@@ -57,11 +87,14 @@ export function useStats() {
     return user ? (getStoredStats(user.id) || DEFAULT_ZERO_STATS) : DEFAULT_ZERO_STATS;
   });
   const [loading, setLoading] = useState(true);
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
 
   const fetchStats = useCallback(async () => {
     if (authLoading) return;
 
     if (!user) {
+      statsRef.current = DEFAULT_ZERO_STATS;
       setStats(DEFAULT_ZERO_STATS);
       setLoading(false);
       return;
@@ -69,6 +102,7 @@ export function useStats() {
 
     const cached = getStoredStats(user.id);
     if (cached) {
+      statsRef.current = cached;
       setStats(cached);
     }
 
@@ -89,6 +123,7 @@ export function useStats() {
       }
 
       if (data) {
+        statsRef.current = data;
         setStats(data);
         saveStoredStats(user.id, data);
       } else {
@@ -97,6 +132,7 @@ export function useStats() {
           total_xp: 0,
           current_streak: 0,
           longest_streak: 0,
+          last_activity_date: null,
           badges: [],
         };
         try {
@@ -104,6 +140,7 @@ export function useStats() {
         } catch {
           // May conflict if trigger handled it, non-fatal
         }
+        statsRef.current = initial;
         setStats(initial);
         saveStoredStats(user.id, initial);
       }
@@ -123,8 +160,18 @@ export function useStats() {
   // Award XP, update daily streaks, unlock eligible badges, and push milestone achievement notifications
   const awardXp = async (amount, eventMeta = {}) => {
     const todayStr = new Date().toISOString().slice(0, 10);
-    const currentStats = stats || DEFAULT_ZERO_STATS;
-    const newXp = (currentStats.total_xp || 0) + (amount || 0);
+    const currentStats = statsRef.current || DEFAULT_ZERO_STATS;
+    const milestoneId = eventMeta?.milestoneId || null;
+    const alreadyRewarded = milestoneId
+      ? hasClaimedMilestoneReward(user?.id, milestoneId)
+      : false;
+    const xpAwarded = alreadyRewarded ? 0 : Math.max(0, Number(amount) || 0);
+
+    if (milestoneId && !alreadyRewarded && xpAwarded > 0) {
+      markMilestoneRewardClaimed(user?.id, milestoneId);
+    }
+
+    const newXp = (currentStats.total_xp || 0) + xpAwarded;
     const nextStreak = computeNextStreak(
       currentStats.last_activity_date,
       currentStats.current_streak,
@@ -136,7 +183,7 @@ export function useStats() {
     try {
       const qKey = getQuizCountKey(user?.id);
       quizzesPassed = Number(localStorage.getItem(qKey) || '0');
-      if (eventMeta.quizPassed) {
+      if (eventMeta.quizPassed && !alreadyRewarded) {
         quizzesPassed += 1;
         localStorage.setItem(qKey, String(quizzesPassed));
       }
@@ -177,6 +224,7 @@ export function useStats() {
       badges: nextBadges,
     };
 
+    statsRef.current = updated;
     setStats(updated);
     if (user) {
       saveStoredStats(user.id, updated);
@@ -216,6 +264,8 @@ export function useStats() {
     return {
       updatedStats: updated,
       newlyUnlocked,
+      xpAwarded,
+      alreadyRewarded,
     };
   };
 

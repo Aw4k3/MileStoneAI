@@ -1,11 +1,12 @@
 // src/components/common/PrivateRoute.jsx
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import Spinner from './Spinner';
 
 export default function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -16,7 +17,8 @@ export default function PrivateRoute({ children }) {
   }
 
   if (!user) {
-    return <Navigate to="/auth" replace />;
+    const returnTo = `${location.pathname}${location.search}`;
+    return <Navigate to="/auth" replace state={{ from: returnTo }} />;
   }
 
   return children;

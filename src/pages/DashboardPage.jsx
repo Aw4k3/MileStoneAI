@@ -80,12 +80,28 @@ export default function DashboardPage() {
       ? Math.round((completedMilestonesCount / totalMilestonesCount) * 100)
       : 0;
 
-  const activeBlueprint = roadmaps.find((r) => r.status === 'active') || roadmaps[0];
+  const isBlueprintDone = (rm) => {
+    const list = milestonesMap[rm.id] || [];
+    return rm.status === 'completed' || (list.length > 0 && list.every((m) => m.is_completed));
+  };
+
+  const activeBlueprintsCount = roadmaps.filter((r) => !isBlueprintDone(r)).length;
+  const activeBlueprint = roadmaps.find((r) => !isBlueprintDone(r)) || roadmaps[0];
   const activeMilestones = activeBlueprint ? milestonesMap[activeBlueprint.id] || [] : [];
   const nextMilestone = activeMilestones.find((m) => !m.is_completed) || activeMilestones[0];
   const nextMilestoneIndex = nextMilestone
     ? activeMilestones.findIndex((m) => m.id === nextMilestone.id) + 1
     : 1;
+  const waypointSegments =
+    activeMilestones.length <= 24
+      ? activeMilestones
+      : Array.from({ length: 24 }, (_, idx) => {
+          const mappedIdx = Math.min(
+            activeMilestones.length - 1,
+            Math.floor((idx * activeMilestones.length) / 24)
+          );
+          return activeMilestones[mappedIdx];
+        });
 
   const handleConfirmDelete = async () => {
     if (!blueprintToDelete) return;
@@ -125,7 +141,7 @@ export default function DashboardPage() {
             <p className="text-xs sm:text-sm text-[#7a8296] mt-1 max-w-xl">
               {isFirstVisit
                 ? `${displayName} · Create a structured learning blueprint to begin tracking milestones`
-                : `${displayName} · ${roadmaps.filter((r) => r.status === 'active').length} active blueprints synced`}
+                : `${displayName} · ${activeBlueprintsCount} active blueprints synced`}
             </p>
           </div>
           <Link to="/wizard" className="btn-primary self-start sm:self-auto text-xs h-9 px-4">
@@ -139,7 +155,7 @@ export default function DashboardPage() {
           <div className="p-5 space-y-1.5 border-r lg:border-r-0 border-white/[0.08]">
             <span className="text-xs font-mono text-[#7a8296] block">Active blueprints</span>
             <p className="text-2xl sm:text-3xl font-medium font-mono tnum text-[#eef0f5]">
-              {roadmaps.filter((r) => r.status === 'active').length}
+              {activeBlueprintsCount}
             </p>
           </div>
 
@@ -231,12 +247,15 @@ export default function DashboardPage() {
             {activeMilestones.length > 0 && (
               <div className="pt-4 border-t border-white/[0.08] flex items-center gap-3">
                 <span className="font-mono text-[11px] text-[#7a8296] shrink-0 tnum">01</span>
-                <div className="flex-1 grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.min(activeMilestones.length, 24)}, minmax(0, 1fr))` }}>
-                  {activeMilestones.slice(0, 24).map((m) => {
+                <div
+                  className="flex-1 grid gap-1"
+                  style={{ gridTemplateColumns: `repeat(${waypointSegments.length}, minmax(0, 1fr))` }}
+                >
+                  {waypointSegments.map((m, idx) => {
                     const isNext = nextMilestone?.id === m.id && !m.is_completed;
                     return (
                       <div
-                        key={m.id}
+                        key={`${m.id}-${idx}`}
                         title={m.title}
                         className={`h-1.5 rounded-sm ${
                           m.is_completed

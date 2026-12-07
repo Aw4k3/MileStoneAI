@@ -1,6 +1,6 @@
 // supabase/functions/estimate-duration/index.ts
 // Milestone AI: Internal AI Engine - Endpoint 1: Duration Estimator
-// Internal Model: gemini-2.5-flash (with robust fallback)
+// Internal Model: gemini-3.5-flash (with multi-model failover)
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
@@ -90,7 +90,13 @@ serve(async (req: Request) => {
           .replace(/\s*```$/i, "")
           .trim();
 
-        resultJson = JSON.parse(clean);
+        const parsed = JSON.parse(clean);
+        const months = Math.min(24, Math.max(1, Math.round(Number(parsed?.recommended_months) || 3)));
+        resultJson = {
+          recommended_months: months,
+          reasoning: String(parsed?.reasoning || "").trim(),
+          model_used: model,
+        };
         break; // Successfully got JSON
       } catch (err: any) {
         lastError = err;

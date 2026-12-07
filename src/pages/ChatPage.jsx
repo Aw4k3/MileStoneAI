@@ -148,9 +148,16 @@ export default function ChatPage() {
   };
 
   const handleCopyMessage = (msgId, text) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text)?.catch(() => {});
     setCopiedId(msgId);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const formatMessageTime = (isoStr) => {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
   if (roadmapLoading || chatLoading) {
@@ -357,10 +364,7 @@ export default function ChatPage() {
                       </div>
                     )}
                     <span className="ml-auto tnum">
-                      {new Date(msg.created_at).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatMessageTime(msg.created_at)}
                     </span>
                   </div>
                 </div>

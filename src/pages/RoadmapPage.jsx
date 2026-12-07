@@ -59,6 +59,21 @@ const RESOURCE_META = {
   project: { icon: Code, label: 'Project' },
 };
 
+function escapeIcsText(value) {
+  return String(value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/,/g, '\\,')
+    .replace(/;/g, '\\;');
+}
+
+function formatDueDateLabel(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return '';
+  const parsed = new Date(`${dateStr.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 export default function RoadmapPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -70,6 +85,7 @@ export default function RoadmapPage() {
     loading,
     toggleDeliverable,
     toggleMilestone,
+    applyRebalanceSchedule,
   } = useRoadmapDetail(id);
   const { awardXp } = useStats();
   const [showPushPrompt, setShowPushPrompt] = useState(false);
@@ -81,10 +97,11 @@ export default function RoadmapPage() {
   const [quizQuestions, setQuizQuestions] = useState([]);
   const [pendingQuizMilestone, setPendingQuizMilestone] = useState(null);
   const [quizAnswers, setQuizAnswers] = useState({});
+  const [quizResult, setQuizResult] = useState(null);
   const [quizError, setQuizError] = useState('');
 
   const [isRebalancing, setIsRebalancing] = useState(false);
-  const [rebalanceToast, setRebalanceToast] = useState('');
+  const [rebalanceToast, setRebalanceToast] = useState(null);
 
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -183,7 +200,10 @@ export default function RoadmapPage() {
       eventKey: `milestone_completed:${milestoneObj.id}`,
       eventType: 'milestone_completed',
       title: isQuiz ? 'Major checkpoint verified' : 'Milestone completed',
-      body: `“${milestoneObj.title}” (+${xpEarned} XP · ${doneCount}/${totalCount} verified)`,
+      body:
+        xpEarned > 0
+          ? `“${milestoneObj.title}” (+${xpEarned} XP · ${doneCount}/${totalCount} verified)`
+          : `“${milestoneObj.title}” (${doneCount}/${totalCount} verified)`,
       targetUrl: `/roadmap/${roadmap.id}`,
       payload: {
         roadmapId: roadmap.id,
@@ -205,25 +225,39 @@ export default function RoadmapPage() {
     }
   };
 
+  const loadMilestoneQuiz = async (milestone) => {
+    if (!milestone) return;
+    setQuizAnswers({});
+    setQuizResult(null);
+    setQuizError('');
+    setQuizQuestions([]);
+    setQuizLoading(true);
+
+    try {
+      const quizData = await generateMicroQuizWithAI({
+        milestone_title: milestone.title,
+        milestone_description: milestone.description,
+        learning_objectives: milestone.learning_objectives || [],
+        deliverables: (milestone.deliverables || []).map((d) => d.title),
+      });
+      const loadedQuestions = quizData?.questions || [];
+      if (loadedQuestions.length === 0) {
+        throw new Error('Could not generate verification questions for this milestone.');
+      }
+      setQuizQuestions(loadedQuestions);
+    } catch (err) {
+      console.error('Quiz generation error:', err);
+      setQuizError(err?.message || 'Unable to load verification quiz. Please retry.');
+    } finally {
+      setQuizLoading(false);
+    }
+  };
+
   const handleMilestoneToggle = async (milestone) => {
     if (!milestone.is_completed && milestone.is_major) {
       setPendingQuizMilestone(milestone);
-      setQuizAnswers({});
-      setQuizError('');
-      setQuizLoading(true);
       setShowQuizModal(true);
-
-      try {
-        const quizData = await generateMicroQuizWithAI({
-          milestone_title: milestone.title,
-          milestone_description: milestone.description,
-        });
-        setQuizQuestions(quizData?.questions || []);
-      } catch (err) {
-        console.error('Quiz generation error:', err);
-      } finally {
-        setQuizLoading(false);
-      }
+      await loadMilestoneQuiz(milestone);
       return;
     }
 
@@ -231,49 +265,111 @@ export default function RoadmapPage() {
     const completionMeta = await toggleMilestone(milestone.id, milestone.is_completed);
 
     if (willBeCompleted) {
-      const xpEarned = milestone.xp_reward || 100;
-      await awardXp(xpEarned, { blueprintCompleted: completionMeta?.allCompleted });
-      await notifyMilestoneProgress(milestone, xpEarned, completionMeta, false);
+      const baseXp = milestone.xp_reward || 100;
+      const xpOutcome = await awardXp(baseXp, {
+        milestoneId: milestone.id,
+        blueprintCompleted: completionMeta?.allCompleted,
+      });
+      await notifyMilestoneProgress(milestone, xpOutcome?.xpAwarded ?? 0, completionMeta, false);
     }
   };
 
   const handleQuizSubmit = async (e) => {
     e.preventDefault();
+    if (quizQuestions.length === 0) {
+      setQuizError('Verification questions are not loaded yet. Click Retry to generate the quiz.');
+      return;
+    }
     if (Object.keys(quizAnswers).length < quizQuestions.length) {
       setQuizError(`Please answer all ${quizQuestions.length} verification questions.`);
       return;
     }
 
-    if (pendingQuizMilestone) {
-      const xpEarned = (pendingQuizMilestone.xp_reward || 200) + 100;
+    setQuizError('');
+    const perQuestion = quizQuestions.map((q, qIdx) => {
+      const expected = Number.isInteger(q.correct_index) ? q.correct_index : 0;
+      return quizAnswers[qIdx] === expected;
+    });
+    const correctCount = perQuestion.filter(Boolean).length;
+    const totalCount = quizQuestions.length;
+    const passThreshold = Math.min(totalCount, Math.max(1, Math.ceil(totalCount * 0.66)));
+    const passed = correctCount >= passThreshold;
+
+    let awardedXpAmount = 0;
+    if (passed && pendingQuizMilestone) {
+      const targetXp = (pendingQuizMilestone.xp_reward || 200) + 100;
       const completionMeta = await toggleMilestone(pendingQuizMilestone.id, false);
-      await awardXp(xpEarned, {
+      const xpOutcome = await awardXp(targetXp, {
+        milestoneId: pendingQuizMilestone.id,
         quizPassed: true,
         blueprintCompleted: completionMeta?.allCompleted,
       });
-      await notifyMilestoneProgress(pendingQuizMilestone, xpEarned, completionMeta, true);
+      awardedXpAmount = xpOutcome?.xpAwarded ?? 0;
+      await notifyMilestoneProgress(pendingQuizMilestone, awardedXpAmount, completionMeta, true);
     }
 
+    setQuizResult({
+      passed,
+      correctCount,
+      totalCount,
+      passThreshold,
+      perQuestion,
+      xpAwarded: awardedXpAmount,
+    });
+  };
+
+  const handleCloseQuizModal = () => {
     setShowQuizModal(false);
     setPendingQuizMilestone(null);
+    setQuizResult(null);
+    setQuizError('');
   };
 
   const handleRebalance = async () => {
-    setIsRebalancing(true);
     const incomplete = milestones.filter((m) => !m.is_completed);
+    if (incomplete.length === 0) {
+      setRebalanceToast({
+        type: 'info',
+        text: 'All milestones are already completed — no remaining schedule items to rebalance.',
+      });
+      setTimeout(() => setRebalanceToast(null), 4000);
+      return;
+    }
 
+    setIsRebalancing(true);
     try {
       const res = await rebalanceRoadmapWithAI({
         roadmap_title: roadmap.title,
-        remaining_milestones: incomplete,
+        pacing: roadmap.pacing,
+        duration_months: roadmap.duration_months,
+        remaining_milestones: incomplete.map((m) => ({
+          id: m.id,
+          title: m.title,
+          order_index: m.order_index,
+          estimated_week_offset: m.estimated_week_offset,
+          due_date: m.due_date,
+          deliverables_count: (m.deliverables || []).length,
+        })),
       });
 
-      setRebalanceToast(
-        res?.message || 'Schedule adapted: remaining milestones redistributed across timeline.'
-      );
-      setTimeout(() => setRebalanceToast(''), 4500);
+      if (Array.isArray(res?.adjusted_milestones) && res.adjusted_milestones.length > 0) {
+        await applyRebalanceSchedule(res.adjusted_milestones);
+      }
+
+      setRebalanceToast({
+        type: 'info',
+        text:
+          res?.message ||
+          `Schedule adapted: ${incomplete.length} remaining milestones redistributed cleanly.`,
+      });
+      setTimeout(() => setRebalanceToast(null), 5000);
     } catch (err) {
       console.error('Rebalance error:', err);
+      setRebalanceToast({
+        type: 'error',
+        text: err?.message || 'Unable to rebalance schedule right now. Please try again.',
+      });
+      setTimeout(() => setRebalanceToast(null), 5000);
     } finally {
       setIsRebalancing(false);
     }
@@ -338,19 +434,23 @@ export default function RoadmapPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleExportCalendar = () => {
-    let ics = `BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Milestone AI//Blueprint Calendar//EN\nCALSCALE:GREGORIAN\n`;
+    const dtStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    let ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Milestone AI//Blueprint Calendar//EN\r\nCALSCALE:GREGORIAN\r\n`;
     milestones.forEach((m, idx) => {
-      const targetDate = m.due_date
-        ? new Date(m.due_date)
-        : new Date(Date.now() + (idx + 1) * 7 * 24 * 60 * 60 * 1000);
+      let targetDate = m.due_date ? new Date(`${String(m.due_date).slice(0, 10)}T00:00:00Z`) : null;
+      if (!targetDate || Number.isNaN(targetDate.getTime())) {
+        targetDate = new Date(Date.now() + (idx + 1) * 7 * 24 * 60 * 60 * 1000);
+      }
       const dateStr = targetDate.toISOString().replace(/[-:]/g, '').slice(0, 8);
       const label = getMilestoneLabel(m.estimated_week_offset || idx + 1, roadmap.pacing);
-      ics += `BEGIN:VEVENT\nSUMMARY:${label}: ${m.title}\nDESCRIPTION:${(m.description || '').replace(/\n/g, ' ')}\nDTSTART;VALUE=DATE:${dateStr}\nSTATUS:CONFIRMED\nEND:VEVENT\n`;
+      const uid = escapeIcsText(`${m.id || idx}@milestoneai.app`);
+      ics += `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:${dtStamp}\r\nSUMMARY:${escapeIcsText(`${label}: ${m.title}`)}\r\nDESCRIPTION:${escapeIcsText(m.description || '')}\r\nDTSTART;VALUE=DATE:${dateStr}\r\nSTATUS:CONFIRMED\r\nEND:VEVENT\r\n`;
     });
-    ics += `END:VCALENDAR`;
+    ics += `END:VCALENDAR\r\n`;
 
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -360,6 +460,7 @@ export default function RoadmapPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -384,16 +485,25 @@ export default function RoadmapPage() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/25 text-blue-300 text-xs flex items-center justify-between"
+              className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                rebalanceToast.type === 'error'
+                  ? 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                  : 'bg-blue-500/10 border-blue-500/25 text-blue-300'
+              }`}
+              role={rebalanceToast.type === 'error' ? 'alert' : 'status'}
             >
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                <span>{rebalanceToast}</span>
+                {rebalanceToast.type === 'error' ? (
+                  <AlertCircle className="w-4 h-4 text-[#e5484d] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                )}
+                <span>{rebalanceToast.text}</span>
               </div>
               <button
                 type="button"
-                onClick={() => setRebalanceToast('')}
-                className="text-xs text-blue-400 font-medium hover:text-[#eef0f5]"
+                onClick={() => setRebalanceToast(null)}
+                className="text-xs font-medium hover:text-[#eef0f5] shrink-0"
               >
                 Dismiss
               </button>
@@ -411,8 +521,7 @@ export default function RoadmapPage() {
                 </span>
                 <span className="px-2 py-0.5 rounded bg-[#0b0d14] text-[#a3a9b8] border border-white/[0.08] inline-flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-[#7a8296]" strokeWidth={1.5} aria-hidden="true" />
-                  {estimatedWeeks} weeks ({roadmap.duration_months}{' '}
-                  {roadmap.duration_months === 1 ? 'mo' : 'mo'})
+                  {estimatedWeeks} weeks ({roadmap.duration_months} mo)
                 </span>
                 <span className="px-2 py-0.5 rounded bg-[#0b0d14] text-[#7a8296] border border-white/[0.08]">
                   {getPacingLabel(roadmap.pacing)}
@@ -637,6 +746,11 @@ export default function RoadmapPage() {
                             {milestoneIndexStr}
                           </span>
                           <span className="text-[#7a8296] tnum">· {timeLabel}</span>
+                          {formatDueDateLabel(m.due_date) && (
+                            <span className="text-[#7a8296] tnum">
+                              · Due {formatDueDateLabel(m.due_date)}
+                            </span>
+                          )}
                           {m.is_major && (
                             <span className="px-2 py-0.5 rounded text-[11px] bg-amber-500/10 text-amber-400 border border-amber-500/20 inline-flex items-center gap-1">
                               <Brain className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
@@ -952,7 +1066,7 @@ export default function RoadmapPage() {
       {/* Micro-Quiz Gate Modal */}
       <Modal
         isOpen={showQuizModal}
-        onClose={() => setShowQuizModal(false)}
+        onClose={handleCloseQuizModal}
         title="Milestone verification quiz"
       >
         {quizLoading ? (
@@ -962,12 +1076,40 @@ export default function RoadmapPage() {
               Generating scenario questions…
             </p>
           </div>
+        ) : quizQuestions.length === 0 ? (
+          <div className="space-y-4">
+            <div
+              className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs"
+              role="alert"
+            >
+              {quizError || 'Unable to generate verification questions right now.'}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleCloseQuizModal}
+                className="btn-secondary text-xs h-9 px-4"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => loadMilestoneQuiz(pendingQuizMilestone)}
+                className="btn-primary text-xs h-9 px-4"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
         ) : (
           <form onSubmit={handleQuizSubmit} className="space-y-4">
             <p className="text-xs text-[#a3a9b8]">
-              Answer these scenario questions to verify{' '}
-              <strong className="text-[#eef0f5] font-medium">{pendingQuizMilestone?.title}</strong>{' '}
-              and earn bonus XP.
+              Pass this check (score at least{' '}
+              <span className="text-[#eef0f5] font-mono tnum">
+                {Math.min(quizQuestions.length, Math.max(1, Math.ceil(quizQuestions.length * 0.66)))}/{quizQuestions.length}
+              </span>
+              ) to verify{' '}
+              <strong className="text-[#eef0f5] font-medium">{pendingQuizMilestone?.title}</strong>.
             </p>
 
             {quizError && (
@@ -980,49 +1122,142 @@ export default function RoadmapPage() {
               </div>
             )}
 
-            <div className="space-y-3">
-              {quizQuestions.map((q, qIdx) => (
-                <div
-                  key={qIdx}
-                  className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] space-y-2 text-xs"
-                >
-                  <p className="font-medium text-[#eef0f5]">
-                    {qIdx + 1}. {q.question}
-                  </p>
-                  <div className="space-y-1.5 pl-1">
-                    {(q.options || []).map((opt, oIdx) => (
-                      <label
-                        key={oIdx}
-                        htmlFor={`quiz-q-${qIdx}-opt-${oIdx}`}
-                        className="flex items-center gap-2 cursor-pointer hover:text-[#eef0f5]"
-                      >
-                        <input
-                          id={`quiz-q-${qIdx}-opt-${oIdx}`}
-                          type="radio"
-                          name={`quiz-q-${qIdx}`}
-                          value={opt}
-                          onChange={() => setQuizAnswers({ ...quizAnswers, [qIdx]: opt })}
-                          className="accent-blue-500"
-                        />
-                        <span className="text-[#a3a9b8] text-xs">{opt}</span>
-                      </label>
-                    ))}
+            {quizResult && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                  quizResult.passed
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
+                }`}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="font-medium">
+                  {quizResult.passed
+                    ? `Verified (${quizResult.correctCount}/${quizResult.totalCount} correct)${
+                        quizResult.xpAwarded > 0 ? ` · +${quizResult.xpAwarded} XP awarded` : ''
+                      }`
+                    : `Score ${quizResult.correctCount}/${quizResult.totalCount} — need ${quizResult.passThreshold}/${quizResult.totalCount} to verify. Review the notes below and retry.`}
+                </span>
+              </div>
+            )}
+
+            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
+              {quizQuestions.map((q, qIdx) => {
+                const expectedIdx = Number.isInteger(q.correct_index) ? q.correct_index : 0;
+                const selectedIdx = quizAnswers[qIdx];
+                const isGraded = Boolean(quizResult);
+                const isQCorrect = isGraded && quizResult.perQuestion[qIdx];
+
+                return (
+                  <div
+                    key={q.id || qIdx}
+                    className={`p-3.5 rounded-lg bg-[#0b0d14] border space-y-2 text-xs ${
+                      isGraded
+                        ? isQCorrect
+                          ? 'border-emerald-500/30'
+                          : 'border-rose-500/30'
+                        : 'border-white/[0.08]'
+                    }`}
+                  >
+                    <p className="font-medium text-[#eef0f5]">
+                      {qIdx + 1}. {q.question}
+                    </p>
+                    <div className="space-y-1.5 pl-1">
+                      {(q.options || []).map((opt, oIdx) => {
+                        const isSelected = selectedIdx === oIdx;
+                        const showAsRight = isGraded && oIdx === expectedIdx;
+                        const showAsWrong = isGraded && isSelected && oIdx !== expectedIdx;
+
+                        return (
+                          <label
+                            key={oIdx}
+                            htmlFor={`quiz-q-${qIdx}-opt-${oIdx}`}
+                            className={`flex items-start gap-2 rounded p-1 transition-colors ${
+                              isGraded ? 'cursor-default' : 'cursor-pointer hover:text-[#eef0f5]'
+                            }`}
+                          >
+                            <input
+                              id={`quiz-q-${qIdx}-opt-${oIdx}`}
+                              type="radio"
+                              name={`quiz-q-${qIdx}`}
+                              disabled={isGraded}
+                              checked={isSelected}
+                              onChange={() => {
+                                setQuizError('');
+                                setQuizAnswers((prev) => ({ ...prev, [qIdx]: oIdx }));
+                              }}
+                              className="mt-0.5 accent-blue-500"
+                            />
+                            <span
+                              className={`text-xs ${
+                                showAsRight
+                                  ? 'text-[#4cc38a] font-medium'
+                                  : showAsWrong
+                                  ? 'text-rose-300 line-through'
+                                  : 'text-[#a3a9b8]'
+                              }`}
+                            >
+                              {opt}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {isGraded && q.explanation && (
+                      <p className="text-[11px] text-[#7a8296] pt-1.5 border-t border-white/[0.06] leading-relaxed">
+                        {q.explanation}
+                      </p>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowQuizModal(false)}
-                className="btn-secondary text-xs h-9 px-4"
-              >
-                Cancel
-              </button>
-              <button type="submit" className="btn-primary text-xs h-9 px-4">
-                Submit &amp; unlock
-              </button>
+              {quizResult?.passed ? (
+                <button
+                  type="button"
+                  onClick={handleCloseQuizModal}
+                  className="btn-primary text-xs h-9 px-4"
+                >
+                  Done
+                </button>
+              ) : quizResult ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCloseQuizModal}
+                    className="btn-secondary text-xs h-9 px-4"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuizAnswers({});
+                      setQuizResult(null);
+                      setQuizError('');
+                    }}
+                    className="btn-primary text-xs h-9 px-4"
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleCloseQuizModal}
+                    className="btn-secondary text-xs h-9 px-4"
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn-primary text-xs h-9 px-4">
+                    Submit &amp; grade
+                  </button>
+                </>
+              )}
             </div>
           </form>
         )}

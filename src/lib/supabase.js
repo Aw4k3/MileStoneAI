@@ -15,6 +15,8 @@ const supabaseAnonKey =
     ? import.meta.env.VITE_SUPABASE_ANON_KEY
     : DEFAULT_ANON_KEY;
 
+export { supabaseUrl, supabaseAnonKey };
+
 // Credentials are verified and connected
 export const isSupabaseConfigured = Boolean(supabaseUrl) && Boolean(supabaseAnonKey);
 

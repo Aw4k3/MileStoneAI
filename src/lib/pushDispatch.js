@@ -55,8 +55,6 @@ export async function dispatchMilestonePush({
       return { ok: false, skipped: true, reason: 'no_session' };
     }
 
-    markDispatchedLocally(userId, eventKey);
-
     const { data, error } = await supabase.functions.invoke('send-push-notification', {
       body: {
         action: 'dispatch',
@@ -75,6 +73,10 @@ export async function dispatchMilestonePush({
     if (error) {
       console.warn('Push dispatch notice:', error.message);
       return { ok: false, error: error.message };
+    }
+
+    if (data?.duplicate || (data?.ok && !data?.skipped)) {
+      markDispatchedLocally(userId, eventKey);
     }
 
     return data || { ok: true };

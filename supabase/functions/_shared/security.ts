@@ -47,7 +47,7 @@ export async function requireAuthenticatedUser(
   req: Request,
   corsHeaders: Record<string, string>,
   maxRequestsPerMinute = 25
-): Promise<{ userId: string } | { errorResponse: Response }> {
+): Promise<{ userId: string; supabaseAdmin: ReturnType<typeof createClient> } | { errorResponse: Response }> {
   const authHeader = req.headers.get("Authorization") || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
@@ -89,6 +89,18 @@ export async function requireAuthenticatedUser(
   const userId = data.user.id;
   const now = Date.now();
   const cutoff = now - 60_000;
+
+  if (rateWindowMap.size > 1000) {
+    for (const [key, timestamps] of rateWindowMap.entries()) {
+      const active = timestamps.filter((ts) => ts > cutoff);
+      if (active.length === 0) {
+        rateWindowMap.delete(key);
+      } else {
+        rateWindowMap.set(key, active);
+      }
+    }
+  }
+
   const recent = (rateWindowMap.get(userId) || []).filter((ts) => ts > cutoff);
 
   if (recent.length >= maxRequestsPerMinute) {
@@ -104,5 +116,5 @@ export async function requireAuthenticatedUser(
   recent.push(now);
   rateWindowMap.set(userId, recent);
 
-  return { userId };
+  return { userId, supabaseAdmin };
 }

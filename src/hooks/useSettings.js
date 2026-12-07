@@ -82,15 +82,42 @@ export function useSettings() {
     }
   };
 
-  // Delete All App Data for user
+  // Delete or reset all user data cleanly under PostgreSQL RLS policies
   const deleteAllUserData = async () => {
-    if (isSupabaseConfigured && user) {
-      // Cascades delete to roadmaps, milestones, chat, stats, settings
-      await supabase.from('roadmaps').delete().eq('user_id', user.id);
-      await supabase.from('chat_messages').delete().eq('user_id', user.id);
-      await supabase.from('user_stats').delete().eq('user_id', user.id);
-      await supabase.from('user_settings').delete().eq('user_id', user.id);
+    if (!isSupabaseConfigured || !user) return;
+
+    const ops = await Promise.all([
+      supabase.from('chat_messages').delete().eq('user_id', user.id),
+      supabase.from('roadmaps').delete().eq('user_id', user.id),
+      supabase.from('push_subscriptions').delete().eq('user_id', user.id),
+      supabase
+        .from('user_stats')
+        .update({
+          total_xp: 0,
+          current_streak: 0,
+          longest_streak: 0,
+          last_activity_date: null,
+          badges: [],
+        })
+        .eq('user_id', user.id),
+      supabase
+        .from('user_settings')
+        .update({
+          default_model: 'flash',
+          notification_pacing: 'daily',
+          push_enabled: false,
+          mentor_persona: 'tutor',
+          notification_preferences: DEFAULT_NOTIFICATION_PREFS,
+        })
+        .eq('user_id', user.id),
+    ]);
+
+    const firstError = ops.find((r) => r?.error)?.error;
+    if (firstError) {
+      throw firstError;
     }
+
+    setSettings(FALLBACK_SETTINGS);
   };
 
   return {

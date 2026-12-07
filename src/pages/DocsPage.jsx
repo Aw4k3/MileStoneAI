@@ -8,8 +8,8 @@ import {
   Presentation,
   Activity,
   Users,
-  Shield,
   ShieldCheck,
+  AlertTriangle,
   CheckCircle2,
   Copy,
   Check,
@@ -25,11 +25,10 @@ import {
   ArrowRight,
   RefreshCw,
   Compass,
-  X,
 } from 'lucide-react';
 import BrandMark from '../components/common/BrandMark';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 
 const PITCH_SLIDES = [
   {
@@ -312,8 +311,8 @@ const PITCH_SLIDES = [
     tag: 'Traction & validation',
     title: 'Shipped, deployed & live in production',
     subtitle: 'Verified end-to-end across Vercel Edge and Supabase',
-    stat: '100%',
-    statLabel: 'Uptime across edge microservices',
+    stat: '5 Edge Fn',
+    statLabel: 'Production Deno microservices on Supabase',
     content: (
       <div className="space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center font-mono">
@@ -323,20 +322,21 @@ const PITCH_SLIDES = [
           </div>
           <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
             <span className="text-base font-medium text-blue-400">Edge Fn</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Deno + Gemini microservices</p>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Deno + Gemini failover</p>
           </div>
           <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
             <span className="text-base font-medium text-amber-400">Auth-first</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Google OAuth + RLS</p>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">JWT + RLS + origin CORS</p>
           </div>
           <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
-            <span className="text-base font-medium text-[#eef0f5]">SSE Stream</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Low-latency responses</p>
+            <span className="text-base font-medium text-[#eef0f5]">Graded</span>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Quiz gates &amp; Web Push</p>
           </div>
         </div>
         <p className="text-xs text-[#a3a9b8] leading-relaxed">
-          Verified end-to-end: Google OAuth authentication, PostgreSQL Row-Level Security isolation,
-          automated duration estimation, full blueprint compilation, and real-time mentor chat.
+          Shipped end-to-end: Google OAuth &amp; password recovery, PostgreSQL Row-Level Security isolation,
+          automated duration estimation, chunked blueprint compilation, graded checkpoint quizzes, schedule
+          rebalancing, PWA installability, and SSE mentor streaming.
         </p>
       </div>
     ),
@@ -345,36 +345,36 @@ const PITCH_SLIDES = [
     id: 9,
     tag: 'The roadmap & vision',
     title: 'What we are building next',
-    subtitle: 'Evolving Milestone AI into an autonomous learning workspace',
-    stat: 'Q1–Q2',
-    statLabel: 'Release targets for verification & cohorts',
+    subtitle: 'Evolving Milestone AI into an autonomous learning & verification workspace',
+    stat: 'Next',
+    statLabel: 'Planned verification & cohort milestones',
     content: (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
           <div className="flex items-center gap-2 mb-2">
             <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-mono text-xs tnum">P1</span>
-            <h4 className="font-medium text-[#eef0f5] text-xs">GitHub auto-checkers</h4>
+            <h4 className="font-medium text-[#eef0f5] text-xs">GitHub repo auto-checks</h4>
           </div>
           <p className="text-xs text-[#7a8296]">
-            Link a repository to a deliverable and automatically verify test suites before checking off milestones.
+            Connect a project repository to a deliverable and verify test suites automatically before marking complete.
           </p>
         </div>
         <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
           <div className="flex items-center gap-2 mb-2">
             <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-[#4cc38a] font-mono text-xs tnum">P2</span>
-            <h4 className="font-medium text-[#eef0f5] text-xs">Adaptive quizzes</h4>
+            <h4 className="font-medium text-[#eef0f5] text-xs">Verifiable milestone portfolios</h4>
           </div>
           <p className="text-xs text-[#7a8296]">
-            Targeted scenario questions per checkpoint to validate comprehension and unlock verified badges.
+            Export public share links showing verified deliverables, quiz scores, and completed builds for employers.
           </p>
         </div>
         <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
           <div className="flex items-center gap-2 mb-2">
             <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 font-mono text-xs tnum">P3</span>
-            <h4 className="font-medium text-[#eef0f5] text-xs">Peer study cohorts</h4>
+            <h4 className="font-medium text-[#eef0f5] text-xs">Peer &amp; mentor cohorts</h4>
           </div>
           <p className="text-xs text-[#7a8296]">
-            Sync blueprints with teammates or classmates, compare progress, and review deliverable code together.
+            Sync blueprints across study groups, compare milestone streaks, and run asynchronous code reviews together.
           </p>
         </div>
       </div>
@@ -415,20 +415,60 @@ const PITCH_SLIDES = [
 
 const TECH_ENDPOINTS = [
   {
-    name: 'Endpoint 1: Duration Estimator',
+    name: 'Endpoint 1: Unified Blueprint Gateway',
+    slug: 'gemini-proxy',
+    method: 'POST',
+    path: '/functions/v1/gemini-proxy',
+    model: 'gemini-3.5-flash failover',
+    temp: '0.2 – 0.3',
+    responseMime: 'application/json',
+    description:
+      'Primary JWT-protected AI gateway handling blueprint compilation (compile_pathway), title naming (generate_title), duration estimation, graded micro-quizzes, schedule rebalancing, and fallback chat.',
+    response: {
+      overview: {
+        ai_title: 'Machine Learning Engineering',
+        difficulty_level: 'Intermediate',
+        estimated_duration_weeks: 17,
+      },
+      milestones: [
+        {
+          id: 'm1',
+          title: 'Linear Algebra & NumPy Matrix Operations',
+          estimated_week_offset: 1,
+          learning_objectives: ['Vector spaces', 'Matrix multiplication'],
+          resources: [
+            {
+              type: 'course',
+              title: 'Kaggle Learn · Intro to Machine Learning',
+              url: 'https://www.kaggle.com/learn/intro-to-machine-learning',
+              is_free: true,
+            },
+          ],
+          deliverables: ['Implement vectorized dot products and OLS regression in NumPy'],
+        },
+      ],
+      model_used: 'gemini-3.5-flash',
+    },
+    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/gemini-proxy \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
+  -d '{"action": "generate_title", "payload": {"goal": "Learn Machine Learning Engineering"}}'`,
+  },
+  {
+    name: 'Endpoint 2: Duration Estimator',
     slug: 'estimate-duration',
     method: 'POST',
     path: '/functions/v1/estimate-duration',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash failover',
     temp: '0.2',
     responseMime: 'application/json',
-    description: 'Analyzes user goal to estimate realistic duration in months with technical reasoning.',
-    payload: {
-      goal: 'Learn Full-Stack Development with Rust and React',
-    },
+    description:
+      'Analyzes learning scope to recommend realistic completion duration (1–24 months) with concise pacing reasoning.',
     response: {
       recommended_months: 6,
-      reasoning: "Mastering Rust's ownership model requires 2-3 months of dedicated practice before combining it with backend frameworks and React integration.",
+      reasoning:
+        "Mastering Rust's ownership model requires 2–3 months of dedicated practice before integrating backend services with React.",
+      model_used: 'gemini-3.5-flash',
     },
     curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/estimate-duration \\
   -H "Content-Type: application/json" \\
@@ -436,86 +476,46 @@ const TECH_ENDPOINTS = [
   -d '{"goal": "Learn Full-Stack Development with Rust and React"}'`,
   },
   {
-    name: 'Endpoint 2: Structured Roadmap Generator',
-    slug: 'generate-roadmap',
-    method: 'POST',
-    path: '/functions/v1/generate-roadmap',
-    model: 'gemini-2.5-flash',
-    temp: '0.3',
-    responseMime: 'application/json',
-    description: 'Generates complete multi-month roadmap with milestones, actionable tasks, outcomes, and curated search resources.',
-    payload: {
-      goal: 'Master Machine Learning Engineering',
-      targetMonths: 4,
-      skillLevel: 'Intermediate',
-    },
-    response: {
-      title: 'Machine Learning Engineering Roadmap',
-      description: 'A comprehensive 4-month path to building and deploying ML models.',
-      target_outcomes: [
-        'Train and deploy a transformer model on cloud infrastructure',
-        'Build dynamic inference APIs with FastAPI',
-      ],
-      milestones: [
-        {
-          id: 'm1',
-          title: 'Mathematics & Data Foundations',
-          month_range: 'Month 1',
-          description: 'Core linear algebra, calculus, and pandas data manipulation.',
-          tasks: [
-            {
-              id: 't1',
-              title: 'Implement Matrix Operations',
-              description: 'Write matrix multiplication from scratch using NumPy.',
-            },
-          ],
-          resources: [
-            {
-              title: '3Blue1Brown Essence of Linear Algebra',
-              type: 'video',
-              search_query: '3Blue1Brown Linear Algebra playlist',
-            },
-          ],
-        },
-      ],
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/generate-roadmap \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"goal": "Master Machine Learning Engineering", "targetMonths": 4, "skillLevel": "Intermediate"}'`,
-  },
-  {
     name: 'Endpoint 3: Context-Aware Streaming AI Mentor',
     slug: 'chat-mentor',
     method: 'POST (SSE)',
     path: '/functions/v1/chat-mentor',
-    model: 'gemini-2.0-flash',
+    model: 'gemini-3-flash-preview / 3.5',
     temp: '0.7',
     responseMime: 'text/event-stream',
-    description: 'Provides personalized low-latency streaming chat assistance contextualized with active roadmap state.',
-    payload: {
-      roadmapContext: {
-        title: 'Machine Learning Engineering Roadmap',
-        overallProgressPercent: 35,
-        activeMilestone: 'Mathematics & Data Foundations',
-        completedTaskTitles: ['Implement Matrix Operations'],
-        pendingTaskTitles: ['Vector Calculus Review', 'Pandas Data Cleaning'],
-      },
-      chatHistory: [
-        { role: 'user', text: "I'm struggling with Vector Calculus." },
-        { role: 'model', text: 'Vector calculus can be tricky! Focus first on partial derivatives...' },
-      ],
-      message: 'Where should I start practice problems for this?',
-    },
-    response: 'data: {"chunk": "Start with "}\ndata: {"chunk": "Khan Academy\'s Multivariable Calculus section…"}\ndata: [DONE]',
+    description:
+      'Provides low-latency SSE streaming mentorship anchored to active blueprint state, completed/pending deliverables, and selectable tutor/coach/peer personas.',
+    response: 'data: {"chunk": "Start with "}\ndata: {"chunk": "verifying your gradient computation…"}\ndata: [DONE]',
     curl: `curl -N -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/chat-mentor \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{
     "roadmapContext": {"title": "Machine Learning", "overallProgressPercent": 35, "activeMilestone": "Math Foundations", "completedTaskTitles": [], "pendingTaskTitles": []},
+    "persona": "tutor",
     "chatHistory": [],
     "message": "Where should I start practice problems for this?"
   }'`,
+  },
+  {
+    name: 'Endpoint 4: Idempotent Web Push Dispatcher',
+    slug: 'send-push-notification',
+    method: 'POST',
+    path: '/functions/v1/send-push-notification',
+    model: 'VAPID P-256 / Web Push',
+    temp: 'N/A',
+    responseMime: 'application/json',
+    description:
+      'Dispatches deduplicated VAPID Web Push alerts for milestone completions, streak achievements, and badges using UNIQUE (user_id, event_key) tracking.',
+    response: {
+      ok: true,
+      delivered: 1,
+      failed: 0,
+      pruned: 0,
+    },
+    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/send-push-notification \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
+  -d '{"action": "dispatch", "eventKey": "milestone_completed:uuid", "eventType": "milestone_completed", "title": "Milestone completed"}'`,
   },
 ];
 
@@ -551,8 +551,6 @@ export default function DocsPage() {
   const [activeTab, setActiveTab] = useState('pitch');
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [copiedKey, setCopiedKey] = useState('');
-  const [publishStatus, setPublishStatus] = useState('public');
-  const [showAdminModal, setShowAdminModal] = useState(false);
 
   const [isPinging, setIsPinging] = useState(false);
   const [probeResult, setProbeResult] = useState(null);
@@ -562,7 +560,11 @@ export default function DocsPage() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (activeTab !== 'pitch') return;
-      if (e.key === 'ArrowRight' || e.key === ' ') {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+      if (e.key === 'ArrowRight') {
         setCurrentSlideIndex((prev) => (prev < PITCH_SLIDES.length - 1 ? prev + 1 : prev));
       } else if (e.key === 'ArrowLeft') {
         setCurrentSlideIndex((prev) => (prev > 0 ? prev - 1 : prev));
@@ -593,16 +595,11 @@ export default function DocsPage() {
         return;
       }
 
-      const supabaseUrl =
-        import.meta.env.VITE_SUPABASE_URL || 'https://pgoeqctzvbzwhafcrcvq.supabase.co';
-      const anonKey =
-        import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_AS_HS4FR0UicXljopFyJiQ_tucyBqeA';
-
       const res = await fetch(`${supabaseUrl}/functions/v1/estimate-duration`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          apikey: anonKey,
+          apikey: supabaseAnonKey,
           Authorization: `Bearer ${accessToken}`,
         },
         body: JSON.stringify({ goal: 'Health Check Probe: Rust & React' }),
@@ -630,7 +627,7 @@ export default function DocsPage() {
   };
 
   const copyToClipboard = (text, key) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text)?.catch(() => {});
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(''), 2000);
   };
@@ -682,16 +679,7 @@ export default function DocsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAdminModal(true)}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-[#7a8296] hover:text-[#eef0f5] hover:bg-[#1a1e28] border border-white/[0.08] transition-colors"
-              title="Access & publishing settings"
-              aria-label="Access & publishing settings"
-            >
-              <Shield className="w-4 h-4" strokeWidth={1.5} />
-            </button>
-            <Link to="/dashboard" className="btn-secondary text-xs h-8 px-3 hidden md:inline-flex">
+            <Link to="/dashboard" className="btn-secondary text-xs h-8 px-3">
               Enter app <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
             </Link>
           </div>
@@ -967,18 +955,16 @@ export default function DocsPage() {
                 Relational tables structured for atomic milestone progression, deliverable checklists, and conversation turns.
               </p>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs font-mono">
                 <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
                   <span className="font-medium text-blue-400 block">roadmaps</span>
                   <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
                     <li><code>id (UUID, PK)</code></li>
-                    <li><code>user_id (UUID, FK -&gt; auth.users)</code></li>
-                    <li><code>title (TEXT)</code></li>
-                    <li><code>goal_summary (TEXT)</code></li>
-                    <li><code>difficulty (TEXT)</code></li>
-                    <li><code>duration_months (INT)</code></li>
-                    <li><code>pacing (TEXT)</code></li>
-                    <li><code>status (TEXT: &apos;active&apos; | &apos;completed&apos;)</code></li>
+                    <li><code>user_id (UUID, FK -&gt; profiles)</code></li>
+                    <li><code>title, goal_summary, difficulty</code></li>
+                    <li><code>duration_months, pacing</code></li>
+                    <li><code>key_outcomes (JSONB)</code></li>
+                    <li><code>status (&apos;active&apos; | &apos;completed&apos;)</code></li>
                   </ul>
                 </div>
 
@@ -987,23 +973,20 @@ export default function DocsPage() {
                   <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
                     <li><code>id (UUID, PK)</code></li>
                     <li><code>roadmap_id (UUID, FK -&gt; roadmaps)</code></li>
-                    <li><code>order_index (INT)</code></li>
-                    <li><code>title (TEXT)</code></li>
-                    <li><code>description (TEXT)</code></li>
-                    <li><code>is_completed (BOOLEAN)</code></li>
-                    <li><code>xp_reward (INT)</code></li>
-                    <li><code>due_date (DATE)</code></li>
+                    <li><code>order_index, estimated_week_offset</code></li>
+                    <li><code>title, description, due_date</code></li>
+                    <li><code>learning_objectives, projects (JSONB)</code></li>
+                    <li><code>is_major, is_completed, xp_reward</code></li>
                   </ul>
                 </div>
 
                 <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-amber-400 block">deliverables</span>
+                  <span className="font-medium text-amber-400 block">deliverables &amp; resources</span>
                   <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>id (UUID, PK)</code></li>
-                    <li><code>milestone_id (UUID, FK -&gt; milestones)</code></li>
-                    <li><code>title (TEXT)</code></li>
-                    <li><code>is_completed (BOOLEAN)</code></li>
-                    <li><code>order_index (INT)</code></li>
+                    <li><code>deliverables.milestone_id (FK)</code></li>
+                    <li><code>deliverables.title, is_completed</code></li>
+                    <li><code>resources.milestone_id (FK)</code></li>
+                    <li><code>resources.url, type, is_free</code></li>
                   </ul>
                 </div>
 
@@ -1012,10 +995,27 @@ export default function DocsPage() {
                   <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
                     <li><code>id (UUID, PK)</code></li>
                     <li><code>roadmap_id (UUID, FK -&gt; roadmaps)</code></li>
-                    <li><code>user_id (UUID, FK -&gt; auth.users)</code></li>
-                    <li><code>role (TEXT: &apos;user&apos; | &apos;assistant&apos;)</code></li>
-                    <li><code>content (TEXT)</code></li>
-                    <li><code>persona (TEXT: &apos;tutor&apos; | &apos;coach&apos; | &apos;peer&apos;)</code></li>
+                    <li><code>user_id (UUID, FK -&gt; profiles)</code></li>
+                    <li><code>role (&apos;user&apos; | &apos;assistant&apos;)</code></li>
+                    <li><code>persona (&apos;tutor&apos; | &apos;coach&apos; | &apos;peer&apos;)</code></li>
+                  </ul>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
+                  <span className="font-medium text-blue-400 block">user_stats &amp; user_settings</span>
+                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
+                    <li><code>total_xp, current_streak, badges</code></li>
+                    <li><code>mentor_persona, push_enabled</code></li>
+                    <li><code>notification_preferences (JSONB)</code></li>
+                  </ul>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
+                  <span className="font-medium text-[#4cc38a] block">push_subscriptions &amp; events</span>
+                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
+                    <li><code>endpoint, p256dh, auth, platform</code></li>
+                    <li><code>UNIQUE (user_id, event_key)</code></li>
+                    <li><code>delivered_count, sent_at</code></li>
                   </ul>
                 </div>
               </div>
@@ -1051,20 +1051,46 @@ export default function DocsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {[
-                  { name: 'estimate-duration', state: 'Operational', sub: 'Supabase Edge' },
-                  { name: 'generate-roadmap', state: 'Operational', sub: 'Supabase Edge' },
-                  { name: 'chat-mentor (SSE)', state: 'Operational', sub: 'Streaming enabled' },
-                  { name: 'PostgreSQL RLS', state: 'Connected', sub: 'pgoeqctzvbzwhafcrcvq' },
-                ].map((svc) => (
-                  <div key={svc.name} className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-[#7a8296] font-mono">{svc.name}</span>
-                      <span className="w-2 h-2 rounded-full bg-[#4cc38a]" />
+                  {
+                    name: 'gemini-proxy',
+                    state: probeResult ? (probeResult.status === 'healthy' ? 'Verified' : probeResult.status === 'auth_required' ? 'Auth Gated' : 'Check') : 'Configured',
+                    sub: 'Supabase Edge',
+                  },
+                  {
+                    name: 'estimate-duration',
+                    state: probeResult ? (probeResult.status === 'healthy' ? `Healthy (${probeResult.durationMs}ms)` : probeResult.status === 'auth_required' ? 'Auth Protected' : `HTTP ${probeResult.statusCode || 'Err'}`) : 'Ready to probe',
+                    sub: 'Supabase Edge',
+                  },
+                  {
+                    name: 'chat-mentor (SSE)',
+                    state: 'Configured',
+                    sub: 'Streaming enabled',
+                  },
+                  {
+                    name: 'PostgreSQL RLS',
+                    state: user ? 'Session Active' : 'Public Read Off',
+                    sub: 'pgoeqctzvbzwhafcrcvq',
+                  },
+                ].map((svc) => {
+                  const dotClass =
+                    probeResult && svc.name === 'estimate-duration'
+                      ? probeResult.status === 'healthy'
+                        ? 'bg-[#4cc38a]'
+                        : probeResult.status === 'auth_required'
+                        ? 'bg-amber-400'
+                        : 'bg-[#e5484d]'
+                      : 'bg-blue-400';
+                  return (
+                    <div key={svc.name} className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs text-[#7a8296] font-mono">{svc.name}</span>
+                        <span className={`w-2 h-2 rounded-full ${dotClass}`} />
+                      </div>
+                      <span className="text-base font-medium text-[#eef0f5]">{svc.state}</span>
+                      <p className="text-xs text-[#7a8296] mt-0.5 font-mono">{svc.sub}</p>
                     </div>
-                    <span className="text-base font-medium text-[#eef0f5]">{svc.state}</span>
-                    <p className="text-xs text-[#7a8296] mt-0.5 font-mono">{svc.sub}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {probeResult && (
@@ -1073,12 +1099,16 @@ export default function DocsPage() {
                     <span className="font-medium text-[#eef0f5] flex items-center gap-1.5 tnum">
                       {probeResult.status === 'auth_required' ? (
                         <Lock className="w-4 h-4 text-amber-400" strokeWidth={1.5} />
-                      ) : (
+                      ) : probeResult.status === 'healthy' ? (
                         <CheckCircle2 className="w-4 h-4 text-[#4cc38a]" strokeWidth={1.5} />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-[#e5484d]" strokeWidth={1.5} />
                       )}
                       {probeResult.status === 'auth_required'
                         ? 'Endpoint protected (401 Auth Required)'
-                        : `Live probe response (${probeResult.durationMs}ms)`}
+                        : probeResult.status === 'healthy'
+                        ? `Live probe response (${probeResult.durationMs}ms)`
+                        : `Probe issue (${probeResult.durationMs}ms)`}
                     </span>
                     <span className="text-[#7a8296] font-mono">{probeResult.timestamp}</span>
                   </div>
@@ -1134,63 +1164,6 @@ export default function DocsPage() {
           </div>
         )}
       </main>
-
-      {/* Admin Access Modal */}
-      {showAdminModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#11141c] border border-white/[0.12] rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
-              <h3 className="font-medium text-[#eef0f5] flex items-center gap-2 text-sm">
-                <Shield className="w-4 h-4 text-[#7a8296]" strokeWidth={1.5} />
-                Docs publishing controls
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAdminModal(false)}
-                className="p-1.5 rounded-lg text-[#7a8296] hover:text-[#eef0f5] hover:bg-[#1a1e28] transition-colors"
-                aria-label="Close modal"
-              >
-                <X className="w-4 h-4" strokeWidth={1.5} />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-[#a3a9b8] font-medium mb-1">Publishing visibility</label>
-                <select
-                  value={publishStatus}
-                  onChange={(e) => setPublishStatus(e.target.value)}
-                  className="input-field text-xs h-9"
-                >
-                  <option value="public">Public (open access)</option>
-                  <option value="investor_locked">Investor locked (passcode)</option>
-                  <option value="embargo">Embargoed (draft)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[#a3a9b8] font-medium mb-1">Deck version</label>
-                <input
-                  type="text"
-                  disabled
-                  value="v1.2.0-spec (Production)"
-                  className="input-field text-xs h-9 opacity-60 cursor-not-allowed"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAdminModal(false)}
-                className="btn-primary text-xs h-9 px-4"
-              >
-                Save &amp; close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Footer */}
       <footer className="text-center text-xs text-[#7a8296] py-6 border-t border-white/[0.08]">

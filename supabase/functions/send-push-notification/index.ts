@@ -1,26 +1,11 @@
 // supabase/functions/send-push-notification/index.ts
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY") || "";
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY") || "";
 const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") || "mailto:support@milestonegen.vercel.app";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-function jsonResponse(body: Record<string, unknown>, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
 
 function sanitizeInternalUrl(url: unknown): string {
   if (typeof url !== "string") return "/dashboard";
@@ -30,35 +15,27 @@ function sanitizeInternalUrl(url: unknown): string {
 }
 
 serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   if (req.method !== "POST") {
-    return jsonResponse({ error: "Method not allowed" }, 405);
+    return jsonResponse({ error: "Method not allowed" }, 405, corsHeaders);
   }
 
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
-    return jsonResponse({ error: "Push notification service is not fully configured." }, 500);
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+    return jsonResponse({ error: "Push notification service is not fully configured." }, 500, corsHeaders);
   }
 
   try {
-    const authHeader = req.headers.get("Authorization") || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    if (!token) {
-      return jsonResponse({ error: "Unauthorized" }, 401);
+    const authCheck = await requireAuthenticatedUser(req, corsHeaders, 30);
+    if ("errorResponse" in authCheck) {
+      return authCheck.errorResponse;
     }
 
-    const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !userData?.user) {
-      return jsonResponse({ error: "Invalid or expired user token" }, 401);
-    }
-
-    const userId = userData.user.id;
+    const { userId, supabaseAdmin } = authCheck;
     const body = await req.json();
 
     const action = body?.action === "test" ? "test" : "dispatch";
@@ -69,7 +46,7 @@ serve(async (req: Request) => {
         : String(body?.eventKey || "").trim().slice(0, 200);
 
     if (!eventKey) {
-      return jsonResponse({ error: "eventKey is required" }, 400);
+      return jsonResponse({ error: "eventKey is required" }, 400, corsHeaders);
     }
 
     const title = String(body?.title || "Milestone AI").trim().slice(0, 100);
@@ -91,11 +68,11 @@ serve(async (req: Request) => {
 
     if (action !== "test") {
       if (!userSettings?.push_enabled) {
-        return jsonResponse({ ok: true, skipped: true, reason: "push_disabled", delivered: 0 });
+        return jsonResponse({ ok: true, skipped: true, reason: "push_disabled", delivered: 0 }, 200, corsHeaders);
       }
       const prefs = userSettings.notification_preferences || {};
       if (prefs[eventType] === false) {
-        return jsonResponse({ ok: true, skipped: true, reason: "category_disabled", delivered: 0 });
+        return jsonResponse({ ok: true, skipped: true, reason: "category_disabled", delivered: 0 }, 200, corsHeaders);
       }
     }
 
@@ -119,7 +96,7 @@ serve(async (req: Request) => {
 
       if (insertError) {
         if (insertError.code === "23505") {
-          return jsonResponse({ ok: true, duplicate: true, delivered: 0 });
+          return jsonResponse({ ok: true, duplicate: true, delivered: 0 }, 200, corsHeaders);
         }
         throw insertError;
       }
@@ -135,7 +112,7 @@ serve(async (req: Request) => {
     if (subError) throw subError;
 
     if (!subscriptions || subscriptions.length === 0) {
-      return jsonResponse({ ok: true, delivered: 0, reason: "no_subscriptions" });
+      return jsonResponse({ ok: true, delivered: 0, reason: "no_subscriptions" }, 200, corsHeaders);
     }
 
     webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
@@ -155,7 +132,7 @@ serve(async (req: Request) => {
     let failed = 0;
 
     await Promise.all(
-      subscriptions.map(async (sub) => {
+      subscriptions.map(async (sub: { id: string; endpoint: string; p256dh: string; auth: string }) => {
         try {
           await webpush.sendNotification(
             {
@@ -192,14 +169,18 @@ serve(async (req: Request) => {
         .eq("id", eventId);
     }
 
-    return jsonResponse({
-      ok: true,
-      delivered,
-      failed,
-      pruned: staleIds.length,
-    });
+    return jsonResponse(
+      {
+        ok: true,
+        delivered,
+        failed,
+        pruned: staleIds.length,
+      },
+      200,
+      corsHeaders
+    );
   } catch (err: any) {
     console.error("send-push-notification error:", err?.message || err);
-    return jsonResponse({ error: err?.message || "Internal server error" }, 500);
+    return jsonResponse({ error: err?.message || "Internal server error" }, 500, corsHeaders);
   }
 });

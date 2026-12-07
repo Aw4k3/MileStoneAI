@@ -1,6 +1,6 @@
 // supabase/functions/generate-roadmap/index.ts
 // Milestone AI: Internal AI Engine - Endpoint 2: Structured Roadmap Generator
-// Internal Model: gemini-2.5-flash (with robust fallback)
+// Internal Model: gemini-3.5-flash (with multi-model failover)
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
@@ -30,8 +30,11 @@ serve(async (req: Request) => {
   try {
     const payload = await req.json();
     const goal = String(payload?.goal || payload?.title || "").trim().slice(0, 500);
-    const targetMonths = payload.targetMonths || payload.duration_months || 3;
-    const skillLevel = payload.skillLevel || payload.difficulty || "Intermediate";
+    const targetMonths = Math.min(
+      24,
+      Math.max(1, Math.round(Number(payload?.targetMonths ?? payload?.duration_months) || 3))
+    );
+    const skillLevel = String(payload?.skillLevel || payload?.difficulty || "Intermediate").slice(0, 40);
 
     if (!goal) {
       return new Response(JSON.stringify({ error: "Missing 'goal' in request payload." }), {

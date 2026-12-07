@@ -2,7 +2,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { normalizePacingKey } from '../lib/constants';
+import {
+  DEFAULT_BLUEPRINT_MODEL,
+  getPacingIntervalDays,
+  normalizePacingKey,
+} from '../lib/constants';
 import { generateUUID, sanitizeExternalUrl } from '../lib/gemini';
 
 function getRoadmapsStorageKey(userId) {
@@ -187,36 +191,44 @@ export function useRoadmaps() {
           .eq('user_id', user.id)
           .order('created_at', { ascending: false });
 
-        if (!roadmapError && dbRoadmaps && dbRoadmaps.length > 0) {
+        if (!roadmapError && Array.isArray(dbRoadmaps)) {
           const roadmapIds = dbRoadmaps.map((r) => r.id);
-          const { data: dbMilestones, error: mError } = await supabase
-            .from('milestones')
-            .select('*, deliverables(*), resources(*)')
-            .in('roadmap_id', roadmapIds)
-            .order('order_index', { ascending: true });
+          const remoteMilestonesByRoadmap = {};
 
-          if (!mError && dbMilestones) {
-            dbMilestones.forEach((rawM) => {
-              const m = normalizeDbMilestone(rawM);
-              if (!combinedMilestonesMap[m.roadmap_id]) {
-                combinedMilestonesMap[m.roadmap_id] = [];
-              }
-              if (!combinedMilestonesMap[m.roadmap_id].some((x) => x.id === m.id)) {
-                combinedMilestonesMap[m.roadmap_id].push(m);
-              }
-            });
+          if (roadmapIds.length > 0) {
+            const { data: dbMilestones, error: mError } = await supabase
+              .from('milestones')
+              .select('*, deliverables(*), resources(*)')
+              .in('roadmap_id', roadmapIds)
+              .order('order_index', { ascending: true });
+
+            if (!mError && Array.isArray(dbMilestones)) {
+              dbMilestones.forEach((rawM) => {
+                const m = normalizeDbMilestone(rawM);
+                if (!remoteMilestonesByRoadmap[m.roadmap_id]) {
+                  remoteMilestonesByRoadmap[m.roadmap_id] = [];
+                }
+                remoteMilestonesByRoadmap[m.roadmap_id].push(m);
+              });
+            }
           }
 
-          dbRoadmaps.forEach((r) => {
-            if (!combinedRoadmaps.some((x) => x.id === r.id)) {
-              combinedRoadmaps.push(r);
-            }
+          // Authoritative DB records replace stale local cache entries while keeping unsynced local drafts
+          const dbIdSet = new Set(roadmapIds);
+          const localOnlyRoadmaps = localRoadmaps.filter((r) => !dbIdSet.has(r.id));
+          combinedRoadmaps.length = 0;
+          combinedRoadmaps.push(...dbRoadmaps, ...localOnlyRoadmaps);
+
+          Object.entries(remoteMilestonesByRoadmap).forEach(([rmId, msList]) => {
+            combinedMilestonesMap[rmId] = msList;
           });
 
           // Sort blueprints newest-first
           combinedRoadmaps.sort(
             (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
           );
+
+          saveLocalRoadmaps(userId, combinedRoadmaps, combinedMilestonesMap);
         }
       } catch (err) {
         console.warn('Remote Supabase roadmaps fetch notice:', err.message);
@@ -244,7 +256,7 @@ export function useRoadmaps() {
     pacing = 'weekly',
     key_outcomes = [],
     gemini_model = 'flash',
-    ai_model = 'gemini-3.5-flash',
+    ai_model = DEFAULT_BLUEPRINT_MODEL,
     milestones = [],
   }) => {
     const userId = user?.id || null;
@@ -273,7 +285,7 @@ export function useRoadmaps() {
       pacing: resolvedPacing,
       key_outcomes: key_outcomes || [],
       gemini_model: resolvedDbModel,
-      ai_model: ai_model || 'gemini-3.5-flash',
+      ai_model: ai_model || DEFAULT_BLUEPRINT_MODEL,
       status: 'active',
       start_date: new Date().toISOString().slice(0, 10),
       target_end_date: new Date(Date.now() + (Number(duration_months) || 3) * 30 * 24 * 60 * 60 * 1000)
@@ -294,17 +306,7 @@ export function useRoadmaps() {
         ? rawMilestoneId
         : `${newId}_${rawMilestoneId}`;
       const offset = Number(m.estimated_week_offset) || idx + 1;
-
-      const intervalDays =
-        resolvedPacing === 'daily'
-          ? 1
-          : resolvedPacing === 'every_3_days'
-          ? 3
-          : resolvedPacing === 'biweekly'
-          ? 14
-          : resolvedPacing === 'monthly'
-          ? 30
-          : 7;
+      const intervalDays = getPacingIntervalDays(resolvedPacing);
 
       return {
         id: msId,
@@ -365,11 +367,23 @@ export function useRoadmaps() {
     // 2. Persist cleanly to Supabase Postgres using bulk inserts
     if (isSupabaseConfigured && user) {
       try {
-        await supabase.from('profiles').upsert({
-          id: user.id,
-          display_name: user.display_name || user.email?.split('@')[0] || 'Adventurer',
-          avatar_url: user.avatar_url || null,
-        });
+        const { data: existingProfile } = await supabase
+          .from('profiles')
+          .select('id')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (!existingProfile) {
+          await supabase.from('profiles').upsert(
+            {
+              id: user.id,
+              email: user.email || '',
+              display_name: user.display_name || user.email?.split('@')[0] || 'Adventurer',
+              avatar_url: user.avatar_url || null,
+            },
+            { onConflict: 'id' }
+          );
+        }
 
         const { error: rmError } = await supabase.from('roadmaps').insert({
           id: newId,

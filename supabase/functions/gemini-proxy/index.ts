@@ -1,6 +1,6 @@
 // supabase/functions/gemini-proxy/index.ts
 // Secure Gemini AI Proxy Edge Function for Milestone AI
-// Powered by Supabase secrets GEMINI_API_KEY and Google Gemini 2.5 Flash (with multi-model failover)
+// Powered by Supabase secrets GEMINI_API_KEY and Google Gemini 3.5 Flash (with multi-model failover)
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
@@ -55,7 +55,14 @@ serve(async (req: Request) => {
   }
 
   try {
-    const { action, payload }: RequestBody = await req.json();
+    const parsedBody: Partial<RequestBody> = await req.json();
+    const action = parsedBody?.action;
+    const payload =
+      parsedBody?.payload && typeof parsedBody.payload === "object" ? parsedBody.payload : {};
+
+    if (!action || typeof action !== "string") {
+      return jsonResponse({ error: "Missing 'action' in request body." }, 400, reqCorsHeaders);
+    }
 
     // Legacy action tiering (preserved for existing flows)
     const modelTier =
@@ -297,7 +304,7 @@ Return ONLY valid JSON matching: {"title": "Short Clean Title"}`;
     temperature: 0.2,
     maxOutputTokens: 2048,
     preferredModel: payload?.model || "gemini-3.5-flash",
-    timeoutMs: Number(payload?.timeoutMs) || 4500,
+    timeoutMs: Number(payload?.timeoutMs) || 6500,
     singleModel: Boolean(payload?.singleModel),
   });
 
@@ -462,7 +469,13 @@ Return ONLY valid JSON matching:
 // 1. ACTION: SUGGEST FORMAL COURSE TITLES
 // ==============================================================================
 async function handleSuggestTitles(payload: any, model: string) {
-  const { goal } = payload;
+  const goal = String(payload?.goal || "").trim();
+  if (!goal) {
+    return new Response(
+      JSON.stringify({ error: "Missing 'goal' in request payload." }),
+      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
 
   const prompt = `You are an expert curriculum designer.
 The student wants to learn: "${goal}".
@@ -483,10 +496,15 @@ Return ONLY valid JSON matching:
 }
 Output raw JSON only.`;
 
-  const responseText = await callGeminiAPI(model, prompt, true);
-  const cleanJson = extractJson(responseText);
+  const { jsonText, modelUsed } = await callGeminiJsonWithFallback({
+    prompt,
+    temperature: 0.3,
+    preferredModel: model,
+    timeoutMs: 25000,
+  });
 
-  return new Response(cleanJson, {
+  const parsed = JSON.parse(jsonText);
+  return new Response(JSON.stringify({ ...parsed, model_used: modelUsed }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
@@ -495,10 +513,20 @@ Output raw JSON only.`;
 // 2. ACTION: GENERATE COMPLETE ROADMAP
 // ==============================================================================
 async function handleGenerateRoadmap(payload: any, model: string) {
-  const { goal, difficulty, duration_months, pacing, target_milestones } = payload;
-  const targetCount = target_milestones || Math.max(
+  const goal = String(payload?.goal || "").trim();
+  if (!goal) {
+    return new Response(
+      JSON.stringify({ error: "Missing 'goal' in request payload." }),
+      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+
+  const difficulty = String(payload?.difficulty || "Intermediate");
+  const durationMonths = Math.min(24, Math.max(1, Number(payload?.duration_months) || 3));
+  const pacing = String(payload?.pacing || "weekly");
+  const targetCount = Number(payload?.target_milestones) || Math.max(
     6,
-    Math.min(16, Math.round((duration_months || 3) * (pacing === 'weekly' ? 3 : pacing === 'daily' ? 4 : 2)))
+    Math.min(16, Math.round(durationMonths * (pacing === 'weekly' ? 3 : pacing === 'daily' ? 4 : 2)))
   );
 
   const systemPrompt = `You are an elite Senior Learning Architect and Staff Software Engineer.
@@ -506,7 +534,7 @@ Generate an in-depth, production-grade, highly actionable learning blueprint in 
 
 Goal: "${goal}"
 Difficulty level: ${difficulty}
-Total Duration: ${duration_months} months
+Total Duration: ${durationMonths} months
 Pacing: ${pacing}
 TARGET MILESTONE COUNT: Generate EXACTLY ${targetCount} comprehensive milestones.
 
@@ -550,10 +578,15 @@ JSON output schema must be exact:
 }
 Output RAW JSON only with no markdown backticks.`;
 
-  const responseText = await callGeminiAPI(model, systemPrompt, true);
-  const cleanJson = extractJson(responseText);
+  const { jsonText, modelUsed } = await callGeminiJsonWithFallback({
+    prompt: systemPrompt,
+    temperature: 0.3,
+    preferredModel: model,
+    timeoutMs: 45000,
+  });
 
-  return new Response(cleanJson, {
+  const parsed = JSON.parse(jsonText);
+  return new Response(JSON.stringify({ ...parsed, model_used: modelUsed }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
@@ -675,30 +708,55 @@ STRICT GUARDRAILS & DOMAIN LOCK:
 // 4. ACTION: DYNAMIC MICRO-QUIZ FOR MAJOR MILESTONES
 // ==============================================================================
 async function handleMicroQuiz(payload: any, model: string) {
-  const { milestone_title, milestone_description } = payload;
+  const milestoneTitle = String(payload?.milestone_title || "").trim();
+  if (!milestoneTitle) {
+    return new Response(
+      JSON.stringify({ error: "Missing 'milestone_title' for quiz generation." }),
+      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
 
-  const prompt = `Generate a 3-question multiple choice verification quiz for this learning milestone:
-Milestone: "${milestone_title}"
-Context: "${milestone_description}"
+  const milestoneDesc = String(payload?.milestone_description || "").trim();
+  const objectives = Array.isArray(payload?.learning_objectives)
+    ? payload.learning_objectives.slice(0, 6).join("; ")
+    : "";
+  const deliverables = Array.isArray(payload?.deliverables)
+    ? payload.deliverables.slice(0, 5).join("; ")
+    : "";
+
+  const prompt = `Generate a 3-question multiple choice verification quiz testing genuine technical comprehension for this learning milestone:
+Milestone: "${milestoneTitle}"
+Context: "${milestoneDesc}"
+${objectives ? `Learning Objectives: ${objectives}` : ""}
+${deliverables ? `Deliverables: ${deliverables}` : ""}
+
+Rules:
+- Vary correct_index across questions (do NOT always make index 0 the right answer).
+- Make distractors plausible and test applied scenario reasoning rather than trivia.
 
 Return ONLY valid JSON matching this schema:
 {
   "questions": [
     {
       "id": "q1",
-      "question": "Clear conceptual question testing genuine comprehension (string)",
+      "question": "Clear scenario question testing genuine comprehension (string)",
       "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correct_index": 0,
+      "correct_index": 2,
       "explanation": "Brief explanation of why this option is correct (string)"
     }
   ]
 }
 Output raw JSON only.`;
 
-  const responseText = await callGeminiAPI(model, prompt, true);
-  const cleanJson = extractJson(responseText);
+  const { jsonText, modelUsed } = await callGeminiJsonWithFallback({
+    prompt,
+    temperature: 0.3,
+    preferredModel: model,
+    timeoutMs: 25000,
+  });
 
-  return new Response(cleanJson, {
+  const parsed = JSON.parse(jsonText);
+  return new Response(JSON.stringify({ ...parsed, model_used: modelUsed }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
@@ -707,7 +765,14 @@ Output raw JSON only.`;
 // 5. ACTION: AI DURATION & FREQUENCY ESTIMATOR
 // ==============================================================================
 async function handleEstimateDuration(payload: any, model: string) {
-  const { goal, difficulty } = payload;
+  const goal = String(payload?.goal || "").trim();
+  if (!goal) {
+    return new Response(
+      JSON.stringify({ error: "Missing 'goal' in request payload." }),
+      { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
+  const difficulty = String(payload?.difficulty || "intermediate");
 
   const prompt = `You are an educational time estimation specialist.
 Estimate a realistic duration in months (between 1 and 24) and recommended pacing frequency for this goal:
@@ -723,10 +788,15 @@ Return ONLY valid JSON matching:
 }
 Output raw JSON only.`;
 
-  const responseText = await callGeminiAPI(model, prompt, true);
-  const cleanJson = extractJson(responseText);
+  const { jsonText, modelUsed } = await callGeminiJsonWithFallback({
+    prompt,
+    temperature: 0.2,
+    preferredModel: model,
+    timeoutMs: 15000,
+  });
 
-  return new Response(cleanJson, {
+  const parsed = JSON.parse(jsonText);
+  return new Response(JSON.stringify({ ...parsed, model_used: modelUsed }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
@@ -735,81 +805,57 @@ Output raw JSON only.`;
 // 6. ACTION: ADAPTIVE REBALANCE SCHEDULE
 // ==============================================================================
 async function handleRebalance(payload: any, model: string) {
-  const { roadmap_title, remaining_milestones } = payload;
+  const roadmapTitle = String(payload?.roadmap_title || "Learning Blueprint").trim();
+  const pacing = String(payload?.pacing || "weekly").trim();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const compactRemaining = Array.isArray(payload?.remaining_milestones)
+    ? payload.remaining_milestones.slice(0, 60).map((m: any, idx: number) => ({
+        id: m?.id,
+        title: String(m?.title || `Milestone ${idx + 1}`).slice(0, 120),
+        estimated_week_offset: Number(m?.estimated_week_offset) || idx + 1,
+        due_date: m?.due_date || null,
+      }))
+    : [];
 
-  const prompt = `The user is falling behind or adjusting pace on their roadmap: "${roadmap_title}".
-Remaining incomplete milestones: ${JSON.stringify(remaining_milestones)}
-Redistribute the dates and deliverables evenly to relieve overload without losing learning rigor.
+  if (compactRemaining.length === 0) {
+    return new Response(
+      JSON.stringify({
+        message: "All milestones are already complete.",
+        adjusted_milestones: [],
+      }),
+      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    );
+  }
 
-Return JSON:
+  const prompt = `The learner is rebalancing remaining milestones on "${roadmapTitle}" starting from today (${todayIso}) with pacing "${pacing}".
+Remaining incomplete milestones:
+${JSON.stringify(compactRemaining)}
+
+Assign realistic forward-looking ISO "due_date" (YYYY-MM-DD >= ${todayIso}) and sequential positive integer "estimated_week_offset" values across all ${compactRemaining.length} milestones while preserving each milestone's exact "id".
+
+Return ONLY valid JSON:
 {
-  "message": "Encouraging explanation of the rebalanced schedule",
+  "message": "Concise explanation of how the remaining schedule was adapted",
   "adjusted_milestones": [
-    ...remaining milestones with updated pacing
+    {
+      "id": "exact-milestone-id",
+      "estimated_week_offset": 1,
+      "due_date": "YYYY-MM-DD"
+    }
   ]
 }`;
 
-  const responseText = await callGeminiAPI(model, prompt, true);
-  const cleanJson = extractJson(responseText);
+  const { jsonText, modelUsed } = await callGeminiJsonWithFallback({
+    prompt,
+    temperature: 0.2,
+    preferredModel: model,
+    timeoutMs: 25000,
+  });
 
-  return new Response(cleanJson, {
+  const parsed = JSON.parse(jsonText);
+  return new Response(JSON.stringify({ ...parsed, model_used: modelUsed }), {
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-}
-
-// ==============================================================================
-// HELPER: CALL GEMINI API
-// ==============================================================================
-async function callGeminiAPI(model: string, prompt: string, expectJson: boolean = false) {
-  const models = buildPathwayModelChain(model);
-  const errors: string[] = [];
-
-  const body: any = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: {
-      temperature: expectJson ? 0.3 : 0.7,
-      maxOutputTokens: 8192,
-    },
-  };
-
-  if (expectJson) {
-    body.generationConfig.responseMimeType = "application/json";
-  }
-
-  for (const candidate of models) {
-    const cleanModel = candidate.replace(/^models\//, "");
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${GEMINI_API_KEY}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35000);
-
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        const errorText = await res.text();
-        errors.push(`${cleanModel} (${res.status}): ${errorText.slice(0, 140)}`);
-        continue;
-      }
-
-      const json = await res.json();
-      const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (text.trim()) {
-        return text;
-      }
-      errors.push(`${cleanModel}: empty response`);
-    } catch (err: any) {
-      errors.push(`${cleanModel}: ${err?.message || String(err)}`);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  throw new Error(`Gemini API Error across fallback chain: ${errors.join(" | ")}`);
 }
 
 // Extract JSON safely from string

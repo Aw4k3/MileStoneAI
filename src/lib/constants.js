@@ -28,6 +28,22 @@ export function getPacingLabel(pacing) {
   return PACING_OPTIONS.find((p) => p.value === key)?.label || pacing;
 }
 
+export function getPacingIntervalDays(pacing) {
+  switch (normalizePacingKey(pacing)) {
+    case 'daily':
+      return 1;
+    case 'every_3_days':
+      return 3;
+    case 'biweekly':
+      return 14;
+    case 'monthly':
+      return 30;
+    case 'weekly':
+    default:
+      return 7;
+  }
+}
+
 /**
  * Automated milestone count with overload protection:
  * - Every day: Months * 30

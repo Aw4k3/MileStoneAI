@@ -47,7 +47,7 @@ export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { isStandalone, canUseNativePrompt, canInstallOnDemand, platform, promptInstall } = usePWA();
   const { settings, loading, updateSettings, deleteAllUserData } = useSettings();
-  const { roadmaps } = useRoadmaps();
+  const { roadmaps, milestonesMap } = useRoadmaps();
   const { stats } = useStats();
   const {
     isSupported: pushSupported,
@@ -64,6 +64,7 @@ export default function SettingsPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmationInput, setDeleteConfirmationInput] = useState('');
   const [isWiping, setIsWiping] = useState(false);
+  const [wipeError, setWipeError] = useState('');
   const [dataWiped, setDataWiped] = useState(false);
 
   const triggerSaveNotification = () => {
@@ -129,6 +130,7 @@ export default function SettingsPage() {
       settings,
       stats,
       roadmaps,
+      milestones_by_roadmap: milestonesMap,
     };
 
     const blob = new Blob([JSON.stringify(fullExport, null, 2)], {
@@ -141,22 +143,31 @@ export default function SettingsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleConfirmWipe = async (e) => {
     e.preventDefault();
-    if (deleteConfirmationInput !== 'DELETE') return;
+    if (deleteConfirmationInput !== 'DELETE' || isWiping) return;
 
+    setWipeError('');
     setIsWiping(true);
-    await deleteAllUserData();
-    localStorage.clear();
-    setIsWiping(false);
-    setShowDeleteModal(false);
-    setDataWiped(true);
-    setTimeout(() => {
-      logout();
+    try {
+      await deleteAllUserData();
+      const savedTheme = localStorage.getItem('milestone_theme');
+      localStorage.clear();
+      if (savedTheme) {
+        localStorage.setItem('milestone_theme', savedTheme);
+      }
+      setShowDeleteModal(false);
+      setDataWiped(true);
+      await logout();
       window.location.href = '/';
-    }, 1500);
+    } catch (err) {
+      setWipeError(err?.message || 'Unable to erase cloud data right now. Please try again.');
+    } finally {
+      setIsWiping(false);
+    }
   };
 
   if (loading) {
@@ -557,6 +568,15 @@ export default function SettingsPage() {
               erased permanently.
             </span>
           </div>
+
+          {wipeError && (
+            <div
+              className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs"
+              role="alert"
+            >
+              {wipeError}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <label htmlFor="confirm-delete-input" className="text-xs text-[#a3a9b8] block">

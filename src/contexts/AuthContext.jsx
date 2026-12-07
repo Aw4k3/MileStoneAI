@@ -7,18 +7,20 @@ const AuthContext = createContext(null);
 function clearUserStorage(userId) {
   try {
     if (userId) {
-      localStorage.removeItem(`milestone_ai_${userId}_roadmaps`);
-      localStorage.removeItem(`milestone_ai_${userId}_milestones`);
-      localStorage.removeItem(`milestone_ai_${userId}_stats`);
+      const userPrefix = `milestone_ai_${userId}_`;
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(userPrefix)) {
+          localStorage.removeItem(key);
+        }
+      }
       localStorage.removeItem(`milestone_visited_${userId}`);
     }
     // Also remove global and guest cache
-    localStorage.removeItem('milestone_ai_user_roadmaps');
-    localStorage.removeItem('milestone_ai_user_milestones');
-    localStorage.removeItem('milestone_ai_user_stats');
-    localStorage.removeItem('milestone_ai_guest_roadmaps');
-    localStorage.removeItem('milestone_ai_guest_milestones');
-    localStorage.removeItem('milestone_ai_guest_stats');
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('milestone_ai_user_') || key.startsWith('milestone_ai_guest_')) {
+        localStorage.removeItem(key);
+      }
+    }
     localStorage.removeItem('milestone_visited_guest');
   } catch (err) {
     console.warn('Storage cleanup notice:', err);
@@ -36,39 +38,46 @@ export function AuthProvider({ children }) {
     return hash.includes('type=recovery') || search.includes('type=recovery');
   });
 
-  // Sync profile & email to public.profiles table
-  const syncProfile = async (authUser) => {
+  // Sync profile & email to public.profiles table without clobbering existing profile customization
+  const syncProfile = async (authUser, existingProfile = null) => {
     if (!authUser || !isSupabaseConfigured) return;
 
     const email = authUser.email || '';
     const fullName =
+      existingProfile?.display_name ||
       authUser.user_metadata?.full_name ||
       authUser.user_metadata?.name ||
       email.split('@')[0] ||
       'Adventurer';
-    const avatar = authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null;
+    const avatar =
+      existingProfile?.avatar_url ||
+      authUser.user_metadata?.avatar_url ||
+      authUser.user_metadata?.picture ||
+      null;
 
     try {
-      const { error } = await supabase.from('profiles').upsert(
-        {
-          id: authUser.id,
-          email,
-          display_name: fullName,
-          avatar_url: avatar,
-        },
-        { onConflict: 'id' }
-      );
+      const updatePayload = {
+        email,
+        display_name: fullName,
+        avatar_url: avatar,
+      };
 
-      // If email column does not exist yet in database, fallback to without email
+      const { error } = existingProfile
+        ? await supabase.from('profiles').update(updatePayload).eq('id', authUser.id)
+        : await supabase
+            .from('profiles')
+            .upsert({ id: authUser.id, ...updatePayload }, { onConflict: 'id' });
+
+      // If email column does not exist yet in database, fallback cleanly
       if (error && error.message?.includes('email')) {
-        await supabase.from('profiles').upsert(
-          {
-            id: authUser.id,
-            display_name: fullName,
-            avatar_url: avatar,
-          },
-          { onConflict: 'id' }
-        );
+        const noEmailPayload = { display_name: fullName, avatar_url: avatar };
+        if (existingProfile) {
+          await supabase.from('profiles').update(noEmailPayload).eq('id', authUser.id);
+        } else {
+          await supabase
+            .from('profiles')
+            .upsert({ id: authUser.id, ...noEmailPayload }, { onConflict: 'id' });
+        }
       }
     } catch (err) {
       console.warn('Profile sync notice:', err.message);
@@ -122,7 +131,7 @@ export function AuthProvider({ children }) {
           );
         }
 
-        syncProfile(verifiedUser);
+        syncProfile(verifiedUser, profile || null);
       } catch {
         // Non-fatal background check
       }
@@ -231,14 +240,17 @@ export function AuthProvider({ children }) {
       if (data?.user) {
         const displayName =
           data.user.user_metadata?.full_name ||
+          data.user.user_metadata?.name ||
           data.user.email?.split('@')[0] ||
           'Adventurer';
+        const avatarUrl =
+          data.user.user_metadata?.avatar_url || data.user.user_metadata?.picture || null;
 
         setUser({
           id: data.user.id,
           email: data.user.email,
           display_name: displayName,
-          avatar_url: null,
+          avatar_url: avatarUrl,
         });
 
         await syncProfile(data.user);

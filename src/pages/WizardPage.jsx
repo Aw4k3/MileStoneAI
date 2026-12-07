@@ -463,13 +463,20 @@ export default function WizardPage() {
                         Recommended duration · {aiDurationSuggestion.recommended_months}{' '}
                         {aiDurationSuggestion.recommended_months === 1 ? 'month' : 'months'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={applyAiRecommendation}
-                        className="h-7 px-3 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition-colors"
-                      >
-                        Apply
-                      </button>
+                      {durationMonths === aiDurationSuggestion.recommended_months ? (
+                        <span className="h-7 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-500/25 text-[#4cc38a] font-mono text-xs inline-flex items-center gap-1">
+                          <Check className="w-3 h-3" strokeWidth={2} aria-hidden="true" />
+                          Applied
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={applyAiRecommendation}
+                          className="h-7 px-3 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition-colors"
+                        >
+                          Apply
+                        </button>
+                      )}
                     </div>
                     <p className="text-xs text-[#a3a9b8] leading-relaxed">
                       {aiDurationSuggestion.reasoning}

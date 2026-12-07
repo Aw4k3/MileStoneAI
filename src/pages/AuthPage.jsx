@@ -1,6 +1,6 @@
 // src/pages/AuthPage.jsx
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation, Link } from 'react-router-dom';
 import { Eye, EyeOff, Sun, Moon, Mail, ArrowLeft, CheckCircle2, KeyRound } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -35,6 +35,12 @@ export default function AuthPage() {
     isRecoverySession,
   } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rawFrom = location.state?.from;
+  const redirectTarget =
+    typeof rawFrom === 'string' && rawFrom.startsWith('/') && !rawFrom.startsWith('//')
+      ? rawFrom
+      : '/dashboard';
 
   const isSignUp = mode === 'signup';
 
@@ -77,9 +83,9 @@ export default function AuthPage() {
 
   useEffect(() => {
     if (user && !loading && !isRecoverySession) {
-      navigate('/dashboard', { replace: true });
+      navigate(redirectTarget, { replace: true });
     }
-  }, [user, loading, isRecoverySession, navigate]);
+  }, [user, loading, isRecoverySession, navigate, redirectTarget]);
 
   const switchMode = (nextMode) => {
     setMode(nextMode);
@@ -114,10 +120,10 @@ export default function AuthPage() {
           setResendCooldown(60);
           return;
         }
-        navigate('/dashboard');
+        navigate(redirectTarget, { replace: true });
       } else {
         await login(email.trim(), password);
-        navigate('/dashboard');
+        navigate(redirectTarget, { replace: true });
       }
     } catch (err) {
       setFormError(err.message || 'Authentication failed. Please verify your credentials.');

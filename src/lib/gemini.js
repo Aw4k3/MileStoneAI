@@ -2,10 +2,11 @@
 // Unified Blueprint AI Engine (automatic multi-model failover & auto-retry)
 // Calls Supabase Edge Functions securely so API keys never leak to client bundles.
 
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseConfigured, supabaseUrl, supabaseAnonKey } from './supabase';
 import {
   DEFAULT_BLUEPRINT_MODEL,
   calculateMilestones,
+  getPacingIntervalDays,
   normalizePacingKey,
 } from './constants';
 
@@ -108,22 +109,9 @@ export function sanitizeExternalUrl(rawUrl) {
   }
 }
 
-function getSupabaseConfig() {
-  const url =
-    (import.meta.env.VITE_SUPABASE_URL &&
-      !import.meta.env.VITE_SUPABASE_URL.includes('YOUR_PROJECT') &&
-      import.meta.env.VITE_SUPABASE_URL) ||
-    'https://pgoeqctzvbzwhafcrcvq.supabase.co';
-  const anonKey =
-    (import.meta.env.VITE_SUPABASE_ANON_KEY &&
-      !import.meta.env.VITE_SUPABASE_ANON_KEY.includes('your-anon-key') &&
-      import.meta.env.VITE_SUPABASE_ANON_KEY) ||
-    'sb_publishable_AS_HS4FR0UicXljopFyJiQ_tucyBqeA';
-  return { url, anonKey };
-}
-
 async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
-  const { url, anonKey } = getSupabaseConfig();
+  const url = supabaseUrl;
+  const anonKey = supabaseAnonKey;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -532,11 +520,11 @@ export async function generateRoadmapWithAI({
 
   const systemInstruction =
     'You are a world-class learning strategist and curriculum designer. Output valid JSON only. Never fabricate URLs or course titles.';
-  const CHUNK_SIZE = 20;
+  const CHUNK_SIZE = 16;
 
   let result;
 
-  if (expectedCount <= 24) {
+  if (expectedCount <= 20) {
     const prompt = buildCompilePrompt({
       goal: cleanGoal,
       durationMonths: resolvedMonths,
@@ -593,36 +581,67 @@ export async function generateRoadmapWithAI({
       throw lastErr || new Error('Failed to compile course blueprint.');
     }
   } else {
-    // Batch 1 builds overview + first chunk; remaining batches compile in parallel
+    // Batch 1 builds overview + first chunk; remaining batches compile with bounded concurrency & retries
     const firstCount = Math.min(CHUNK_SIZE, expectedCount);
     if (onProgress) {
       onProgress(`Compiling milestones 1–${firstCount} of ${expectedCount}…`);
     }
 
-    const firstPrompt = buildCompilePrompt({
-      goal: cleanGoal,
-      durationMonths: resolvedMonths,
-      pacing: resolvedPacing,
-      milestoneCount: expectedCount,
-      startOffset: 1,
-      chunkCount: firstCount,
-    });
+    const compileBatchWithRetry = async ({ offset, count, existingOverview = null, previousTitles = [] }) => {
+      const basePrompt = buildCompilePrompt({
+        goal: cleanGoal,
+        durationMonths: resolvedMonths,
+        pacing: resolvedPacing,
+        milestoneCount: expectedCount,
+        startOffset: offset,
+        chunkCount: count,
+        existingOverview,
+        previousTitles,
+      });
 
-    const { data: firstData, modelUsed: firstModelUsed } = await executeCompileChunk({
-      goal: cleanGoal,
-      durationMonths: resolvedMonths,
-      pacing: resolvedPacing,
-      milestoneCount: firstCount,
-      prompt: firstPrompt,
-      systemInstruction,
-      model,
-    });
+      let batchErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const prompt =
+            attempt === 0 || !batchErr?.actualCount
+              ? basePrompt
+              : `${basePrompt}\n\nIMPORTANT CORRECTION: Previous output contained ${batchErr.actualCount} milestones. Return EXACTLY ${count} milestone objects numbered estimated_week_offset ${offset}..${offset + count - 1}.`;
 
-    if (!firstData?.milestones || firstData.milestones.length !== firstCount) {
-      throw new Error(
-        `Initial batch returned ${firstData?.milestones?.length || 0} milestones instead of ${firstCount}. Please retry.`
-      );
-    }
+          const { data, modelUsed } = await executeCompileChunk({
+            goal: cleanGoal,
+            durationMonths: resolvedMonths,
+            pacing: resolvedPacing,
+            milestoneCount: count,
+            prompt,
+            systemInstruction,
+            model,
+          });
+
+          if (!data?.milestones || data.milestones.length !== count) {
+            const mismatch = new Error(
+              `Batch ${offset}–${offset + count - 1} returned ${data?.milestones?.length || 0} milestones instead of ${count}.`
+            );
+            mismatch.actualCount = data?.milestones?.length || 0;
+            throw mismatch;
+          }
+
+          return { data, modelUsed };
+        } catch (err) {
+          batchErr = err;
+          if (attempt === 0) {
+            await delayMs(1200);
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw batchErr;
+    };
+
+    const { data: firstData, modelUsed: firstModelUsed } = await compileBatchWithRetry({
+      offset: 1,
+      count: firstCount,
+    });
 
     const combinedOverview = firstData.overview;
     const modelUsedFinal = firstModelUsed || model;
@@ -636,48 +655,48 @@ export async function generateRoadmapWithAI({
       batchSpecs.push({ offset, count: Math.min(CHUNK_SIZE, expectedCount - offset + 1) });
     }
 
-    if (batchSpecs.length > 0 && onProgress) {
-      onProgress(`Compiling remaining milestones (${firstCount + 1}–${expectedCount}) in parallel…`);
-    }
+    const batchResults = Array.from({ length: batchSpecs.length });
+    let completedCount = firstCount;
+    let nextBatchIdx = 0;
+    const concurrency = 2;
 
-    const remainingResults = await Promise.all(
-      batchSpecs.map(async ({ offset, count }) => {
-        const prompt = buildCompilePrompt({
-          goal: cleanGoal,
-          durationMonths: resolvedMonths,
-          pacing: resolvedPacing,
-          milestoneCount: expectedCount,
-          startOffset: offset,
-          chunkCount: count,
+    const worker = async () => {
+      while (nextBatchIdx < batchSpecs.length) {
+        const idx = nextBatchIdx;
+        nextBatchIdx += 1;
+        const { offset, count } = batchSpecs[idx];
+
+        const { data } = await compileBatchWithRetry({
+          offset,
+          count,
           existingOverview: combinedOverview,
           previousTitles: combinedMilestones.map((m) => m.title),
         });
 
-        const { data } = await executeCompileChunk({
-          goal: cleanGoal,
-          durationMonths: resolvedMonths,
-          pacing: resolvedPacing,
-          milestoneCount: count,
-          prompt,
-          systemInstruction,
-          model,
-        });
-
-        if (!data?.milestones || data.milestones.length !== count) {
-          throw new Error(
-            `Batch ${offset}–${offset + count - 1} returned ${data?.milestones?.length || 0} milestones instead of ${count}.`
-          );
-        }
-
-        return data.milestones.map((m, idx) => ({
+        batchResults[idx] = data.milestones.map((m, mIdx) => ({
           ...m,
-          estimated_week_offset: offset + idx,
+          estimated_week_offset: offset + mIdx,
         }));
-      })
+
+        completedCount = Math.min(expectedCount, completedCount + count);
+        if (onProgress && completedCount < expectedCount) {
+          onProgress(`Compiled ${completedCount} of ${expectedCount} milestones…`);
+        }
+      }
+    };
+
+    if (batchSpecs.length > 0 && onProgress) {
+      onProgress(`Compiling milestones ${firstCount + 1}–${expectedCount}…`);
+    }
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, batchSpecs.length) }, () => worker())
     );
 
-    remainingResults.forEach((batchList) => {
-      combinedMilestones.push(...batchList);
+    batchResults.forEach((batchList) => {
+      if (Array.isArray(batchList)) {
+        combinedMilestones.push(...batchList);
+      }
     });
 
     result = validateAndNormalizeBlueprintResponse(
@@ -704,12 +723,125 @@ export async function generateRoadmapWithAI({
 // 3. Mentor Chat, Micro-Quiz & Rebalance
 // ---------------------------------------------------------------------------
 
+function normalizeQuizQuestions(rawQuestions) {
+  if (!Array.isArray(rawQuestions)) return [];
+  return rawQuestions
+    .map((q, idx) => {
+      const question = String(q?.question || '').trim();
+      const options = Array.isArray(q?.options)
+        ? q.options.map((opt) => String(opt || '').trim()).filter(Boolean)
+        : [];
+      if (!question || options.length < 2) return null;
+      const rawIdx = Number(q?.correct_index);
+      const correctIndex =
+        Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
+      return {
+        id: String(q?.id || `q${idx + 1}`),
+        question,
+        options,
+        correct_index: correctIndex,
+        explanation:
+          String(q?.explanation || '').trim() ||
+          'Review the milestone objectives and deliverables to confirm this concept.',
+      };
+    })
+    .filter(Boolean);
+}
+
+export function computeEvenRebalanceSchedule({
+  remainingMilestones = [],
+  pacing = 'weekly',
+  startDate = new Date(),
+} = {}) {
+  const intervalDays = getPacingIntervalDays(pacing);
+  const startMs = startDate instanceof Date ? startDate.getTime() : Date.now();
+  const msPerDay = 24 * 60 * 60 * 1000;
+
+  const sorted = [...(remainingMilestones || [])].sort(
+    (a, b) => (Number(a?.order_index) || 0) - (Number(b?.order_index) || 0)
+  );
+
+  const adjusted = sorted.map((m, idx) => {
+    const dueIso = new Date(startMs + (idx + 1) * intervalDays * msPerDay)
+      .toISOString()
+      .slice(0, 10);
+    return {
+      id: m.id,
+      estimated_week_offset: Number(m.estimated_week_offset) || idx + 1,
+      due_date: dueIso,
+    };
+  });
+
+  return {
+    message:
+      adjusted.length > 0
+        ? `Schedule rebalanced from today: ${adjusted.length} remaining milestone${adjusted.length === 1 ? '' : 's'} spaced every ${intervalDays} day${intervalDays === 1 ? '' : 's'}.`
+        : 'All milestones in this blueprint are already complete.',
+    adjusted_milestones: adjusted,
+  };
+}
+
+function normalizeRebalanceResponse(rawData, payload) {
+  const remaining = Array.isArray(payload?.remaining_milestones)
+    ? payload.remaining_milestones
+    : [];
+  const baseline = computeEvenRebalanceSchedule({
+    remainingMilestones: remaining,
+    pacing: payload?.pacing || 'weekly',
+  });
+
+  const aiAdjusted = Array.isArray(rawData?.adjusted_milestones)
+    ? rawData.adjusted_milestones
+    : [];
+  const byId = new Map();
+  aiAdjusted.forEach((item) => {
+    if (item && item.id) {
+      byId.set(String(item.id), item);
+    }
+  });
+
+  const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const merged = baseline.adjusted_milestones.map((baseItem, idx) => {
+    const candidate = byId.get(String(baseItem.id)) || aiAdjusted[idx];
+    const candidateDate = String(candidate?.due_date || '').slice(0, 10);
+    const validDate =
+      isoDateRe.test(candidateDate) && !Number.isNaN(Date.parse(candidateDate)) && candidateDate >= todayIso
+        ? candidateDate
+        : baseItem.due_date;
+
+    const rawOffset = Number(candidate?.estimated_week_offset);
+    return {
+      id: baseItem.id,
+      due_date: validDate,
+      estimated_week_offset:
+        Number.isInteger(rawOffset) && rawOffset > 0 ? rawOffset : baseItem.estimated_week_offset,
+    };
+  });
+
+  return {
+    message: String(rawData?.message || '').trim() || baseline.message,
+    adjusted_milestones: merged,
+    model_used: rawData?.model_used,
+  };
+}
+
 async function invokeLegacyGeminiAction(action, payload) {
   if (isSupabaseConfigured) {
     try {
       const data = await invokeSupabaseFunction('gemini-proxy', { action, payload }, 65000);
       if (data && !data.error) {
-        return data;
+        if (action === 'micro_quiz') {
+          const normalized = normalizeQuizQuestions(data.questions);
+          if (normalized.length > 0) {
+            return { questions: normalized, model_used: data.model_used };
+          }
+        } else if (action === 'rebalance') {
+          return normalizeRebalanceResponse(data, payload);
+        } else {
+          return data;
+        }
       }
     } catch (edgeErr) {
       console.warn(`Supabase edge function notice (${action}):`, edgeErr.message);
@@ -719,34 +851,35 @@ async function invokeLegacyGeminiAction(action, payload) {
   if (action === 'micro_quiz') {
     const title = payload.milestone_title || 'Core Milestone';
     return {
+      is_fallback: true,
       questions: [
         {
           id: 'q1',
-          question: `In the context of ${title}, what is the most reliable way to solidify mastery?`,
+          question: `In the context of "${title}", what most reliably builds lasting mastery?`,
           options: [
-            'Completing hands-on deliverables and verifying edge cases',
             'Skimming documentation without building exercises',
+            'Completing hands-on deliverables and verifying edge cases',
             'Skipping error handling to move faster',
             'Memorizing syntax without applying concepts',
           ],
-          correct_index: 0,
-          explanation: 'Applying concepts through hands-on deliverables builds lasting comprehension.',
+          correct_index: 1,
+          explanation: 'Applying concepts through verified deliverables exposes real edge cases.',
         },
         {
           id: 'q2',
           question: 'How should unexpected errors and edge cases be handled in practice?',
           options: [
-            'Explicit handling with clear recovery paths',
             'Ignoring errors silently',
-            'Crashing the application immediately',
+            'Crashing the application immediately without logging',
+            'Explicit handling with clear recovery paths',
             'Retrying infinitely without backoff',
           ],
-          correct_index: 0,
+          correct_index: 2,
           explanation: 'Explicit error handling makes systems predictable and debuggable.',
         },
         {
           id: 'q3',
-          question: 'When is a milestone ready to mark complete?',
+          question: 'When is a milestone truly ready to mark complete?',
           options: [
             'When deliverables are tested, documented, and verified',
             'After opening the resource link briefly',
@@ -765,7 +898,11 @@ async function invokeLegacyGeminiAction(action, payload) {
   }
 
   return {
-    message: 'Schedule adapted: Remaining incomplete milestones redistributed smoothly across your timeline.',
+    ...computeEvenRebalanceSchedule({
+      remainingMilestones: payload?.remaining_milestones || [],
+      pacing: payload?.pacing || 'weekly',
+    }),
+    is_fallback: true,
   };
 }
 
