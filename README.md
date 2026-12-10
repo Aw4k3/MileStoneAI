@@ -58,14 +58,14 @@
    │  (Tailwind CSS v4 · Framer Motion · Lucide Icons · PWA)       │
    └───────────────┬──────────────────────────────┬───────────────┘
                    │                              │
-         Supabase Auth (JWT)             Supabase Edge Functions
+         Supabase Auth (JWT)             Supabase Edge Functions (Deno)
                    │                              │
                    ▼                              ▼
-   ┌──────────────────────────────┐    ┌──────────────────────────┐
-   │  Supabase Postgres Database  │    │  Google Gemini 2.5 Flash │
-   │  - 8 Tables with strict RLS  │    │  - Curriculum Generator  │
-   │  - profiles, roadmaps, etc.  │    │  - Context-Aware Mentor  │
-   └──────────────────────────────┘    └──────────────────────────┘
+   ┌──────────────────────────────┐    ┌────────────────────────────────┐
+   │  Supabase Postgres Database  │    │ Shared Core & AI Workflows     │
+   │  - Strict RLS on user data   │    │ - DefaultModelRouter (3.5/3.x) │
+   │  - profiles, roadmaps, etc.  │    │ - GeminiProvider & TokenParser │
+   └──────────────────────────────┘    └────────────────────────────────┘
 ```
 
 | Layer | Technology | Free Tier Notes |
@@ -75,9 +75,12 @@
 | **Routing** | React Router v7 | Clean navigation with protected private routes |
 | **Motion** | Framer Motion | Smooth layout transitions and progress indicators |
 | **Database & Auth** | Supabase Postgres + GoTrue | Row-Level Security (RLS) on all user data |
-| **Serverless Compute** | Supabase Edge Functions (Deno) | Zero client key exposure for AI API calls |
-| **AI Engine** | Google Gemini 2.5 Flash | Structured JSON output & streaming mentor chat |
+| **Serverless Compute** | Supabase Edge Functions (Deno) | Zero client key exposure, shared core workflows (`_shared/core`, `_shared/services`) |
+| **AI Engine** | Google Gemini 3.5 Flash / 3 Flash Failover | Config-driven routing (`DefaultModelRouter`), SSE mentor streaming & `usageMetadata` tracking |
+| **Testing & CI** | Vitest + TypeScript + `oxlint` | Automated offline mock-provider tests + GitHub Actions CI |
 | **Deployment** | Vercel | Automatic CI/CD builds connected to GitHub `main` |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md), and [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) for modular boundaries, ADRs, and current platform roadmap status.
 
 ---
 
@@ -135,6 +138,12 @@ Open **`http://localhost:5173`** in your browser.
 ```bash
 # Check code syntax and lint rules
 npm run lint
+
+# Static type-check shared core, services, and tests
+npm run typecheck
+
+# Run offline unit and integration tests (Vitest + MockLLMProvider)
+npm test
 
 # Build production bundle
 npm run build

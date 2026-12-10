@@ -9,26 +9,17 @@ import {
   getPacingIntervalDays,
   normalizePacingKey,
 } from './constants';
+import { extractPublicErrorMessage } from '../../supabase/functions/_shared/core/errors.ts';
+import { sanitizeExternalUrl } from '../../supabase/functions/_shared/core/validation.ts';
 
-export { DEFAULT_BLUEPRINT_MODEL };
+export { DEFAULT_BLUEPRINT_MODEL, sanitizeExternalUrl };
 
 function delayMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function sanitizeUserErrorMessage(rawMessage) {
-  const msg = String(rawMessage || '');
-  if (!msg) return 'Temporarily unable to reach the AI service. Please try again.';
-  if (/timeout|timed out|abort/i.test(msg)) {
-    return 'The request took a bit too long. Please try again.';
-  }
-  if (/429|quota|rate.?limit|503|high demand|All Gemini models failed|Gemini API Error/i.test(msg)) {
-    return 'The AI service is experiencing brief high demand. Please retry in a moment.';
-  }
-  if (/404|NOT_FOUND/i.test(msg)) {
-    return 'The AI service is refreshing its model routing. Please try again.';
-  }
-  return msg;
+  return extractPublicErrorMessage(rawMessage);
 }
 
 const RESOURCE_TYPES_CANONICAL = {
@@ -79,34 +70,6 @@ export async function generateBlueprintTitleWithAI({ goal }) {
   }
 
   throw new Error('Could not generate title automatically. Please try regenerating or enter one manually.');
-}
-
-/**
- * Sanitizes external URLs without fabricating fake domains or search links.
- */
-export function sanitizeExternalUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return null;
-
-  const candidate =
-    trimmed.startsWith('http://') || trimmed.startsWith('https://')
-      ? trimmed
-      : trimmed.includes('.') && !trimmed.includes(' ')
-      ? `https://${trimmed}`
-      : null;
-
-  if (!candidate) return null;
-
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-    return parsed.href;
-  } catch {
-    return null;
-  }
 }
 
 async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
@@ -748,6 +711,9 @@ function normalizeQuizQuestions(rawQuestions) {
     .filter(Boolean);
 }
 
+/**
+ * @param {{ remainingMilestones?: Array<{ id: string, order_index?: number, estimated_week_offset?: number }>, pacing?: string, startDate?: Date }} [options]
+ */
 export function computeEvenRebalanceSchedule({
   remainingMilestones = [],
   pacing = 'weekly',

@@ -1,11 +1,16 @@
 // supabase/functions/estimate-duration/index.ts
-// Milestone AI: Internal AI Engine - Endpoint 1: Duration Estimator
-// Internal Model: gemini-3.5-flash (with multi-model failover)
+// HTTP transport adapter for duration estimation Edge Function.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
+import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
+import { parsePlainObject, requireNonEmptyString } from "../_shared/core/validation.ts";
+import { estimatePathwayDurationWorkflow } from "../_shared/services/aiWorkflows.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
-const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
+const logger = createLogger("estimate-duration");
+const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
 
 serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req);
@@ -24,99 +29,38 @@ serve(async (req: Request) => {
   }
 
   try {
-    const bodyJson = await req.json();
-    const goal = String(bodyJson?.goal || "").trim().slice(0, 500);
+    const bodyJson = parsePlainObject(await req.json());
+    const goal = requireNonEmptyString(bodyJson.goal, "goal", 500);
+    const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
 
-    if (!goal) {
-      return jsonResponse({ error: "Missing 'goal' in request payload." }, 400, corsHeaders);
-    }
-
-    if (!GEMINI_API_KEY) {
-      return new Response(
-        JSON.stringify({
+    if (!apiKey) {
+      return jsonResponse(
+        {
           recommended_months: 6,
-          reasoning: "Achieving production-level proficiency typically requires 4-6 months of consistent deliberate practice.",
-        }),
-        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          reasoning:
+            "Achieving production-level proficiency typically requires 4-6 months of consistent deliberate practice.",
+        },
+        200,
+        corsHeaders
       );
     }
 
-    const candidateModels = [
-      "gemini-3.5-flash",
-      "gemini-3.5-flash-lite",
-      "gemini-flash-lite-latest",
-      "gemini-3.8-flash",
-      "gemini-flash-latest",
-      "gemini-3.1-pro-preview",
-      "gemini-3-flash-preview",
-    ];
-    let lastError = null;
-    let resultJson = null;
+    const provider = new GeminiProvider({ apiKey, router, logger });
+    const result = await estimatePathwayDurationWorkflow(
+      { provider, router, logger },
+      { goal }
+    );
 
-    for (const model of candidateModels) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
-        const body = {
-          contents: [{ parts: [{ text: `User Goal: "${goal}"` }] }],
-          system_instruction: {
-            parts: [
-              {
-                text: "Analyze the user's goal. Estimate a realistic timeline in months required to achieve it for a typical learner. Provide a concise 1-2 sentence technical reasoning. Respond strictly in valid raw JSON matching the required schema. Never wrap in Markdown.\n\nSchema:\n{\n  \"recommended_months\": 6,\n  \"reasoning\": \"string\"\n}",
-              },
-            ],
-          },
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json",
-          },
-        };
-
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`Model ${model} returned ${res.status}: ${errText}`);
-        }
-
-        const data = await res.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-        const clean = text
-          .replace(/^```json\s*/i, "")
-          .replace(/^```\s*/i, "")
-          .replace(/\s*```$/i, "")
-          .trim();
-
-        const parsed = JSON.parse(clean);
-        const months = Math.min(24, Math.max(1, Math.round(Number(parsed?.recommended_months) || 3)));
-        resultJson = {
-          recommended_months: months,
-          reasoning: String(parsed?.reasoning || "").trim(),
-          model_used: model,
-        };
-        break; // Successfully got JSON
-      } catch (err: any) {
-        lastError = err;
-        console.warn(`[estimate-duration] ${model} attempt failed:`, err.message);
-      }
+    return jsonResponse(result, 200, corsHeaders);
+  } catch (error) {
+    if (isAppError(error)) {
+      return jsonResponse({ error: error.message }, error.status, corsHeaders);
     }
-
-    if (!resultJson) {
-      throw lastError || new Error("Failed to estimate duration via Gemini.");
-    }
-
-    return new Response(JSON.stringify(resultJson), {
-      status: 200,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (error: any) {
-    console.error("[estimate-duration] error:", error.message);
-    return new Response(JSON.stringify({ error: error.message || "Internal server error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    logger.error("estimate_duration_error", { error });
+    return jsonResponse(
+      { error: error instanceof Error ? error.message : "Internal server error" },
+      500,
+      corsHeaders
+    );
   }
 });

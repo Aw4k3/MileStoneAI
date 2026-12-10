@@ -13,7 +13,7 @@ Lifelong self-directed learners, software engineers, career switchers, students,
 Transform natural language goals into adaptive, sequential, month-by-month learning roadmaps powered by Google Gemini, featuring milestone tracking, curated resources, conceptual verification quizzes, guardrailed AI mentoring, and adaptive rescheduling on a strict $0 free-tier architecture.
 
 ## Positioning
-Unlike static course checklists or generic AI chat threads, Milestone AI turns any goal into an active, verifiable curriculum with pacing guardrails, dual-model AI routing (Gemini 2.5 Flash / Pro), and 1-click schedule rebalancing that preserves completed progress when life happens.
+Unlike static course checklists or generic AI chat threads, Milestone AI turns any goal into an active, verifiable curriculum with pacing guardrails, configuration-driven AI failover routing (Gemini 3.5 Flash / Gemini 3 Flash / Gemini 3.1 Pro), and 1-click schedule rebalancing that preserves completed progress when life happens.
 
 ## Operating Context
 Web and desktop browsers (plus PWA mobile/tablet), typically during active study sessions, weekly planning, and task execution. Operates with local offline caching and optional Supabase backend sync.

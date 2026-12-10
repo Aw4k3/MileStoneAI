@@ -1,18 +1,14 @@
 // supabase/functions/send-push-notification/index.ts
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import webpush from "npm:web-push@3.6.7";
+import { createLogger } from "../_shared/core/errors.ts";
+import { sanitizeInternalPath } from "../_shared/core/validation.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
+const logger = createLogger("send-push-notification");
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY") || "";
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY") || "";
 const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") || "mailto:support@milestonegen.vercel.app";
-
-function sanitizeInternalUrl(url: unknown): string {
-  if (typeof url !== "string") return "/dashboard";
-  const trimmed = url.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/dashboard";
-  return trimmed.slice(0, 200);
-}
 
 serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req);
@@ -55,7 +51,7 @@ serve(async (req: Request) => {
     )
       .trim()
       .slice(0, 240);
-    const targetUrl = sanitizeInternalUrl(body?.targetUrl);
+    const targetUrl = sanitizeInternalPath(body?.targetUrl, "/dashboard");
     const payloadMeta =
       body?.payload && typeof body.payload === "object" ? body.payload : {};
 
@@ -152,7 +148,7 @@ serve(async (req: Request) => {
           if (statusCode === 404 || statusCode === 410) {
             staleIds.push(sub.id);
           } else {
-            console.warn("Web Push delivery error:", statusCode || pushErr?.message);
+            logger.warn("web_push_delivery_error", { statusCode, reason: pushErr?.message });
           }
         }
       })
@@ -180,7 +176,7 @@ serve(async (req: Request) => {
       corsHeaders
     );
   } catch (err: any) {
-    console.error("send-push-notification error:", err?.message || err);
+    logger.error("send_push_notification_error", { error: err });
     return jsonResponse({ error: err?.message || "Internal server error" }, 500, corsHeaders);
   }
 });

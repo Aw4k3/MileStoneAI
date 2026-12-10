@@ -1,0 +1,123 @@
+// supabase/functions/_shared/core/tokenEstimator.ts
+// Lightweight deterministic token estimator + Gemini usageMetadata parser.
+
+import { MODEL_CATALOG } from './models.ts';
+import type {
+  ContextOptimizationInput,
+  ContextOptimizationResult,
+  TokenManager,
+  TokenUsageBreakdown,
+} from './types.ts';
+
+function computeIndicativeCostUsd(modelId: string, inputTokens: number, outputTokens: number): number {
+  const cleanId = String(modelId || '').replace(/^models\//, '');
+  const meta = MODEL_CATALOG.find((m) => m.id === cleanId);
+  if (!meta) return 0;
+  const inCost = (Math.max(0, inputTokens) / 1_000_000) * meta.referenceInputUsdPer1M;
+  const outCost = (Math.max(0, outputTokens) / 1_000_000) * meta.referenceOutputUsdPer1M;
+  return Number((inCost + outCost).toFixed(8));
+}
+
+export function estimateTextTokens(text: string): number {
+  const clean = String(text || '');
+  if (!clean) return 0;
+  // ~4 chars/token typical heuristic for English/Markdown/code with a small overhead per message
+  return Math.max(1, Math.ceil(clean.length / 4));
+}
+
+export function parseGeminiUsageMetadata(rawUsage: unknown, modelId: string): TokenUsageBreakdown | null {
+  if (!rawUsage || typeof rawUsage !== 'object') return null;
+  const u = rawUsage as Record<string, unknown>;
+  const inputTokens = Number(u.promptTokenCount);
+  const outputTokens = Number(u.candidatesTokenCount);
+
+  if (!Number.isFinite(inputTokens) && !Number.isFinite(outputTokens)) {
+    return null;
+  }
+
+  const safeIn = Number.isFinite(inputTokens) && inputTokens >= 0 ? Math.round(inputTokens) : 0;
+  const safeOut = Number.isFinite(outputTokens) && outputTokens >= 0 ? Math.round(outputTokens) : 0;
+  const cachedInputTokens =
+    Number.isFinite(Number(u.cachedContentTokenCount)) && Number(u.cachedContentTokenCount) >= 0
+      ? Math.round(Number(u.cachedContentTokenCount))
+      : 0;
+  const thoughtsTokens =
+    Number.isFinite(Number(u.thoughtsTokenCount)) && Number(u.thoughtsTokenCount) >= 0
+      ? Math.round(Number(u.thoughtsTokenCount))
+      : 0;
+  const totalTokens =
+    Number.isFinite(Number(u.totalTokenCount)) && Number(u.totalTokenCount) >= 0
+      ? Math.round(Number(u.totalTokenCount))
+      : safeIn + safeOut + thoughtsTokens;
+
+  return {
+    inputTokens: safeIn,
+    outputTokens: safeOut,
+    cachedInputTokens,
+    thoughtsTokens,
+    totalTokens,
+    source: 'provider',
+    estimatedCostUsd: computeIndicativeCostUsd(modelId, safeIn - cachedInputTokens, safeOut),
+  };
+}
+
+export function buildEstimatedUsage(
+  promptText: string,
+  outputText: string,
+  modelId: string
+): TokenUsageBreakdown {
+  const inputTokens = estimateTextTokens(promptText);
+  const outputTokens = estimateTextTokens(outputText);
+  return {
+    inputTokens,
+    outputTokens,
+    cachedInputTokens: 0,
+    thoughtsTokens: 0,
+    totalTokens: inputTokens + outputTokens,
+    source: 'estimated',
+    estimatedCostUsd: computeIndicativeCostUsd(modelId, inputTokens, outputTokens),
+  };
+}
+
+/**
+ * Baseline Phase 1 TokenManager implementation.
+ * Phase 2 expands optimizeContext() with sliding-window summarization & deduplication.
+ */
+export class BaselineTokenManager implements TokenManager {
+  estimateTextTokens(text: string): number {
+    return estimateTextTokens(text);
+  }
+
+  parseProviderUsage(rawUsage: unknown, modelId: string): TokenUsageBreakdown {
+    return parseGeminiUsageMetadata(rawUsage, modelId) || buildEstimatedUsage('', '', modelId);
+  }
+
+  optimizeContext(input: ContextOptimizationInput): ContextOptimizationResult {
+    const systemTokens = estimateTextTokens(input.systemInstruction);
+    const messages = input.messages
+      .filter((m) => String(m.content || '').trim().length > 0)
+      .map((m) => ({
+        role: m.role === 'assistant' || m.role === 'model' ? ('model' as const) : ('user' as const),
+        text: String(m.content).trim(),
+      }));
+
+    const historyTokens = messages.reduce((sum, m) => sum + estimateTextTokens(m.text), 0);
+    const assembledContext = (input.retrievedChunks || [])
+      .map((c) => `[${c.documentTitle}] ${c.content}`)
+      .join('\n\n');
+    const retrievedContextTokens = estimateTextTokens(assembledContext);
+
+    return {
+      systemInstruction: input.systemInstruction,
+      messages,
+      assembledContext,
+      estimatedSavedTokens: 0,
+      breakdown: {
+        systemTokens,
+        historyTokens,
+        retrievedContextTokens,
+        inputTokens: systemTokens + historyTokens + retrievedContextTokens,
+      },
+    };
+  }
+}

@@ -1,0 +1,258 @@
+// supabase/functions/_shared/core/types.ts
+// Foundational platform contracts shared across runtime adapters (Edge, Client, CLI, Tests).
+
+export type ModelTier = 'lite' | 'flash' | 'pro';
+
+export type TaskComplexity = 'simple' | 'standard' | 'complex';
+
+export type CapabilityTask =
+  | 'title_generation'
+  | 'duration_estimation'
+  | 'blueprint_compile'
+  | 'mentor_chat'
+  | 'micro_quiz'
+  | 'schedule_rebalance'
+  | 'query_classification'
+  | 'summarization'
+  | 'embedding';
+
+export type ProviderId = 'google_gemini' | 'mock';
+
+export interface ModelConfig {
+  id: string;
+  provider: ProviderId;
+  tier: ModelTier;
+  label: string;
+  supportsJsonMode: boolean;
+  supportsStreaming: boolean;
+  supportsToolCalling: boolean;
+  supportsEmbeddings: boolean;
+  maxOutputTokens: number;
+  contextWindow: number;
+  freeTierRpmNote: string;
+  /** Indicative list USD per 1M input tokens (for optional benchmark estimation; free tier = $0 billed). */
+  referenceInputUsdPer1M: number;
+  /** Indicative list USD per 1M output tokens (for optional benchmark estimation; free tier = $0 billed). */
+  referenceOutputUsdPer1M: number;
+  retired?: boolean;
+}
+
+export interface TokenUsageBreakdown {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+  thoughtsTokens: number;
+  totalTokens: number;
+  source: 'provider' | 'estimated';
+  systemTokens?: number;
+  historyTokens?: number;
+  retrievedContextTokens?: number;
+  toolTokens?: number;
+  estimatedCostUsd: number;
+}
+
+export interface ChatTurnMessage {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface LLMGenerateRequest {
+  task: CapabilityTask;
+  prompt?: string;
+  messages?: ChatTurnMessage[];
+  systemInstruction?: string;
+  temperature?: number;
+  maxOutputTokens?: number;
+  expectJson?: boolean;
+  preferredModel?: string;
+  modelTier?: ModelTier | 'auto';
+  complexity?: TaskComplexity;
+  timeoutMs?: number;
+  singleModel?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface LLMGenerateResponse {
+  text: string;
+  modelUsed: string;
+  attemptErrors: string[];
+  latencyMs: number;
+  usage: TokenUsageBreakdown;
+}
+
+export interface LLMStreamChunk {
+  chunk: string;
+  done?: boolean;
+  modelUsed: string;
+  usage?: TokenUsageBreakdown;
+}
+
+export interface EmbeddingRequest {
+  text: string;
+  model?: string;
+  outputDimensionality?: number;
+  taskType?: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' | 'SEMANTIC_SIMILARITY';
+}
+
+export interface EmbeddingResponse {
+  values: number[];
+  modelUsed: string;
+  dimensions: number;
+}
+
+export interface LLMProvider {
+  readonly id: ProviderId;
+  generate(request: LLMGenerateRequest): Promise<LLMGenerateResponse>;
+  generateStream?(request: LLMGenerateRequest): AsyncIterable<LLMStreamChunk>;
+  embed?(request: EmbeddingRequest): Promise<EmbeddingResponse>;
+}
+
+export interface ModelSelectionContext {
+  task: CapabilityTask;
+  preferredModel?: string;
+  requestedTier?: ModelTier | 'auto';
+  complexity?: TaskComplexity;
+  singleModel?: boolean;
+}
+
+export interface ModelSelectionResult {
+  models: string[];
+  primaryModel: string;
+  temperature: number;
+  maxOutputTokens: number;
+  timeoutMs: number;
+  selectionReason: string;
+}
+
+export interface ModelRouter {
+  selectModels(context: ModelSelectionContext): ModelSelectionResult;
+  getCatalog(): readonly ModelConfig[];
+  isRetired(modelId: string): boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Tool Execution & Future MCP Interoperability Contracts
+// ---------------------------------------------------------------------------
+
+export type ToolTrustLevel =
+  | 'internal_read'
+  | 'internal_compute'
+  | 'external_mcp_read'
+  | 'external_mcp_mutating';
+
+export interface JsonSchemaObject {
+  type: 'object';
+  properties: Record<string, unknown>;
+  required?: string[];
+  additionalProperties?: boolean;
+}
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: JsonSchemaObject;
+  trustLevel: ToolTrustLevel;
+  requiresConfirmation: boolean;
+  timeoutMs: number;
+  source?: string;
+}
+
+export interface ToolInvocation {
+  toolName: string;
+  args: Record<string, unknown>;
+  callId?: string;
+}
+
+export interface ToolExecutionContext {
+  userId: string;
+  requestId: string;
+  confirmed?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface ToolExecutionResult {
+  toolName: string;
+  ok: boolean;
+  output: unknown;
+  error?: string;
+  latencyMs: number;
+  untrusted: boolean;
+}
+
+export interface ToolExecutor {
+  listTools(context?: { userId?: string }): Promise<ToolDefinition[]> | ToolDefinition[];
+  execute(invocation: ToolInvocation, context: ToolExecutionContext): Promise<ToolExecutionResult>;
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive Retrieval & GraphRAG Contracts (Target Phase 3/4 Boundaries)
+// ---------------------------------------------------------------------------
+
+export type ChunkingStrategy = 'recursive' | 'structure_aware' | 'semantic' | 'fixed_overlap';
+
+export type RetrievalStrategy = 'lexical' | 'dense_vector' | 'hybrid' | 'graph' | 'direct';
+
+export interface RetrievalQuery {
+  userId: string;
+  query: string;
+  topK?: number;
+  roadmapId?: string;
+  strategyHint?: RetrievalStrategy;
+  filters?: Record<string, string | boolean>;
+}
+
+export interface RetrievedChunk {
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  content: string;
+  score: number;
+  strategy: RetrievalStrategy;
+  metadata: Record<string, unknown>;
+}
+
+export interface RetrievalResult {
+  strategyUsed: RetrievalStrategy;
+  chunks: RetrievedChunk[];
+  confidence: number;
+  insufficientEvidence: boolean;
+  latencyMs: number;
+}
+
+export interface Retriever {
+  retrieve(query: RetrievalQuery): Promise<RetrievalResult>;
+}
+
+// ---------------------------------------------------------------------------
+// Token Management Contracts (Target Phase 2 Expansion)
+// ---------------------------------------------------------------------------
+
+export interface ContextMessageInput {
+  role: 'user' | 'assistant' | 'model' | 'system';
+  content: string;
+}
+
+export interface ContextOptimizationInput {
+  systemInstruction: string;
+  messages: ContextMessageInput[];
+  maxHistoryTokens?: number;
+  retrievedChunks?: RetrievedChunk[];
+  maxContextTokens?: number;
+}
+
+export interface ContextOptimizationResult {
+  systemInstruction: string;
+  messages: ChatTurnMessage[];
+  assembledContext: string;
+  estimatedSavedTokens: number;
+  breakdown: Pick<
+    TokenUsageBreakdown,
+    'systemTokens' | 'historyTokens' | 'retrievedContextTokens' | 'inputTokens'
+  >;
+}
+
+export interface TokenManager {
+  estimateTextTokens(text: string): number;
+  parseProviderUsage(rawUsage: unknown, modelId: string): TokenUsageBreakdown;
+  optimizeContext(input: ContextOptimizationInput): ContextOptimizationResult;
+}
