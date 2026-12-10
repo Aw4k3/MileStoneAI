@@ -45,9 +45,9 @@
 - **Full Token Telemetry**: Tracks provider-reported `usageMetadata` (input, output, cached, thoughts) alongside fallback tokenizer estimates in Postgres `token_usage_logs`.
 - **Baseline Benchmarks**: Built-in reproducible baseline-vs-optimized benchmark suite measuring token savings alongside 100% critical constraint retention.
 
-### 5. Adaptive Hybrid RAG Knowledge Base (`/knowledge`)
+### 5. Adaptive Hybrid RAG & GraphRAG Knowledge Base (`/knowledge`)
 - **Multi-Strategy Ingestion**: Ingest Markdown, code, plain text, JSON, or CSV with SHA-256 deduplication, version increments, and 4 chunking strategies (`structure_aware`, `semantic`, `recursive`, `fixed_overlap`).
-- **Hybrid Retrieval & Grounding**: Uses Google AI Studio `gemini-embedding-001` (`768`-dim Matryoshka vectors in Postgres `pgvector`) fused with `tsvector` GIN full-text search via RRF, MMR reranking, confidence-aware fallback, and cited `[1]` mentor answers.
+- **Hybrid + Multi-Hop Graph Retrieval**: Combines `gemini-embedding-001` (`768`-dim `pgvector`), `tsvector` GIN full-text search (RRF), MMR reranking, and Postgres recursive CTE knowledge graph traversal (`knowledge_entities`, `knowledge_relationships`) to bridge cross-document answers with `[1]` citations and graph reasoning paths.
 
 ### 6. Blueprint & Course Management
 - **Dashboard Overview**: View all active courses, completed achievements, and XP statistics at a glance.
@@ -119,7 +119,7 @@ VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 
 ### 4. Database Setup
 1. In your [Supabase Dashboard](https://supabase.com), open the **SQL Editor**.
-2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211010000_adaptive_rag.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, and `hybrid_search_chunks()` under Row Level Security (RLS).
+2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211020000_graph_rag.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, and Postgres knowledge graph traversal under Row Level Security (RLS).
 
 ### 5. Supabase Edge Functions (Optional for local dev, recommended for production)
 Deploy the Deno edge functions to your Supabase project:

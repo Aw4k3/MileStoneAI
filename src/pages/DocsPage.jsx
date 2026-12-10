@@ -543,26 +543,27 @@ const TECH_ENDPOINTS = [
   -d '{"action": "summary", "days": 30}'`,
   },
   {
-    name: 'Endpoint 6: Adaptive Hybrid RAG Knowledge Base',
+    name: 'Endpoint 6: Adaptive Hybrid & GraphRAG Knowledge Base',
     slug: 'knowledge-base',
     method: 'POST',
     path: '/functions/v1/knowledge-base',
-    model: 'gemini-embedding-001 (768d) + Postgres RRF',
+    model: 'gemini-embedding-001 (768d) + Postgres RRF & Recursive Graph',
     temp: 'N/A',
     responseMime: 'application/json',
     description:
-      'Ingests normalized documents with SHA-256 dedup, version tracking, 4 chunking strategies, batched 768-dim Matryoshka vectors, and adaptive hybrid search with MMR reranking.',
+      'Ingests normalized documents with SHA-256 dedup, version tracking, 4 chunking strategies, 768-dim vectors, and canonical knowledge graph entity/edge extraction for multi-hop search.',
     response: {
-      strategyUsed: 'hybrid',
-      queryIntent: 'conceptual',
-      confidence: 0.86,
+      strategyUsed: 'graph',
+      queryIntent: 'relational',
+      confidence: 0.89,
       insufficientEvidence: false,
+      graphPaths: [{ entityName: 'RateLimiter', hopDepth: 2, pathSummary: 'JWT -> AuthVerifier -> RateLimiter' }],
       citations: [{ index: 1, documentTitle: 'Async Notes', sectionTitle: 'Bounded Channels', score: 0.89 }],
     },
     curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/knowledge-base \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "search", "payload": {"query": "How does backpressure work?"}}'`,
+  -d '{"action": "search", "payload": {"query": "How does AuthVerifier connect to RateLimiter?"}}'`,
   },
 ];
 

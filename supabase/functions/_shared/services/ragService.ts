@@ -6,6 +6,15 @@ import { AppError } from '../core/errors.ts';
 import { DEFAULT_EMBEDDING_MODEL } from '../core/models.ts';
 import { chunkDocument, type DocumentChunkDraft } from '../core/rag/chunking.ts';
 import {
+  buildLlmGraphExtractionPrompt,
+  extractDocumentGraph,
+  mergeLlmGraphEnrichment,
+} from '../core/rag/graphExtractor.ts';
+import {
+  extractSeedTermsFromQuery,
+  traverseGraphInMemory,
+} from '../core/rag/graphRetriever.ts';
+import {
   extractDocumentMetadata,
   inferSourceType,
   normalizeDocumentText,
@@ -25,6 +34,9 @@ import {
 import type {
   ChunkingMode,
   CitationReference,
+  GraphEntity,
+  GraphPathTrace,
+  GraphRelationship,
   LLMProvider,
   RetrievalQuery,
   RetrievalResult,
@@ -270,12 +282,153 @@ export async function ingestDocumentWorkflow(deps: RagServiceDeps, rawPayload: u
       throw new Error(`Chunk indexing failed: ${chunkInsertErr.message}`);
     }
 
+    // 7b. Fetch inserted chunk IDs and index canonical Knowledge Graph entities, relationships & mentions
+    let entitiesExtracted = 0;
+    let relationshipsExtracted = 0;
+    try {
+      const { data: persistedChunks } = await deps.db
+        .from('knowledge_chunks')
+        .select('id, chunk_index')
+        .eq('document_id', insertedDoc.id)
+        .eq('user_id', deps.userId);
+
+      const chunkIdByIndex = new Map<number, string>();
+      if (Array.isArray(persistedChunks)) {
+        for (const pc of persistedChunks as Array<Record<string, unknown>>) {
+          const idx = Number(pc.chunk_index);
+          if (pc.id && Number.isFinite(idx)) {
+            chunkIdByIndex.set(idx, String(pc.id));
+          }
+        }
+      }
+
+      if (chunkIdByIndex.size > 0) {
+        let docGraph = extractDocumentGraph(title, chunked.chunks);
+        if (payload.extractGraphWithLlm === true && deps.provider) {
+          try {
+            const gPrompt = buildLlmGraphExtractionPrompt(title, normalizedText);
+            const gRes = await deps.provider.generate({
+              task: 'summarization',
+              prompt: gPrompt.prompt,
+              systemInstruction: gPrompt.systemInstruction,
+              expectJson: true,
+              routingMode: 'eco',
+              maxOutputTokens: 700,
+              timeoutMs: 12000,
+            });
+            docGraph = mergeLlmGraphEnrichment(docGraph, gRes.text);
+          } catch {
+            // Deterministic graph already covers entities & edges gracefully
+          }
+        }
+
+        const { data: existingEntities } = await deps.db
+          .from('knowledge_entities')
+          .select('id, normalized_name, mention_count')
+          .eq('user_id', deps.userId)
+          .limit(400);
+
+        const entityIdByNorm = new Map<string, { id: string; mentionCount: number }>();
+        if (Array.isArray(existingEntities)) {
+          for (const e of existingEntities as Array<Record<string, unknown>>) {
+            if (e.id && e.normalized_name) {
+              entityIdByNorm.set(String(e.normalized_name), {
+                id: String(e.id),
+                mentionCount: Number(e.mention_count) || 1,
+              });
+            }
+          }
+        }
+
+        const mentionRows: Array<Record<string, unknown>> = [];
+        for (const ent of docGraph.entities) {
+          const existing = entityIdByNorm.get(ent.normalizedName);
+          let entityId = existing?.id;
+
+          if (existing) {
+            await deps.db
+              .from('knowledge_entities')
+              .update({ mention_count: existing.mentionCount + ent.mentionCount })
+              .eq('id', existing.id)
+              .eq('user_id', deps.userId);
+          } else {
+            const { data: insertedEnt } = await deps.db
+              .from('knowledge_entities')
+              .insert({
+                user_id: deps.userId,
+                roadmap_id: roadmapId,
+                name: ent.name,
+                normalized_name: ent.normalizedName,
+                entity_type: ent.entityType,
+                description: ent.description,
+                mention_count: ent.mentionCount,
+              })
+              .select('id')
+              .single();
+
+            if (insertedEnt?.id) {
+              entityId = String(insertedEnt.id);
+              entityIdByNorm.set(ent.normalizedName, {
+                id: entityId,
+                mentionCount: ent.mentionCount,
+              });
+            }
+          }
+
+          if (entityId) {
+            entitiesExtracted += 1;
+            for (const ref of ent.chunkSalience) {
+              const targetChunkId = chunkIdByIndex.get(ref.chunkIndex);
+              if (targetChunkId) {
+                mentionRows.push({
+                  user_id: deps.userId,
+                  entity_id: entityId,
+                  document_id: insertedDoc.id,
+                  chunk_id: targetChunkId,
+                  salience: ref.salience,
+                });
+              }
+            }
+          }
+        }
+
+        if (mentionRows.length > 0) {
+          await deps.db.from('entity_chunk_mentions').insert(mentionRows);
+        }
+
+        for (const rel of docGraph.relationships) {
+          const src = entityIdByNorm.get(rel.sourceNormalizedName);
+          const tgt = entityIdByNorm.get(rel.targetNormalizedName);
+          if (!src || !tgt || src.id === tgt.id) continue;
+
+          const { error: relErr } = await deps.db.from('knowledge_relationships').insert({
+            user_id: deps.userId,
+            roadmap_id: roadmapId,
+            source_entity_id: src.id,
+            target_entity_id: tgt.id,
+            relation_type: rel.relationType,
+            weight: rel.weight,
+            evidence_excerpt: rel.evidenceExcerpt,
+            document_id: insertedDoc.id,
+            chunk_id: chunkIdByIndex.get(rel.chunkIndex) || null,
+          });
+          if (!relErr) {
+            relationshipsExtracted += 1;
+          }
+        }
+      }
+    } catch (graphErr) {
+      deps.logger?.warn('rag_graph_indexing_notice', {
+        reason: graphErr instanceof Error ? graphErr.message : String(graphErr),
+      });
+    }
+
     const statusMsg =
       embeddedCount === chunked.chunks.length
-        ? 'Indexed (hybrid vector + lexical)'
+        ? 'Indexed (hybrid vector + lexical + graph)'
         : embeddedCount > 0
-        ? `Partially embedded (${embeddedCount}/${chunked.chunks.length} vectors + lexical)`
-        : 'Indexed (lexical FTS only; embedding unavailable or skipped)';
+        ? `Partially embedded (${embeddedCount}/${chunked.chunks.length} vectors + lexical + graph)`
+        : 'Indexed (lexical FTS + graph; embedding unavailable or skipped)';
 
     const { data: readyDoc } = await deps.db
       .from('knowledge_documents')
@@ -304,6 +457,8 @@ export async function ingestDocumentWorkflow(deps: RagServiceDeps, rawPayload: u
       strategy_used: chunked.strategyUsed,
       chunk_count: chunked.chunks.length,
       embedded_chunk_count: embeddedCount,
+      entities_extracted: entitiesExtracted,
+      relationships_extracted: relationshipsExtracted,
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
@@ -408,6 +563,63 @@ export async function deleteDocumentWorkflow(deps: RagServiceDeps, rawPayload: u
   }
 
   return { deleted: true, documentId };
+}
+
+export async function getKnowledgeGraphWorkflow(deps: RagServiceDeps, rawPayload: unknown) {
+  const payload = parsePlainObject(rawPayload);
+  const roadmapId = resolveOptionalUuid(payload.roadmapId ?? payload.roadmap_id);
+
+  const { data: rawEntities } = await deps.db
+    .from('knowledge_entities')
+    .select('id, name, normalized_name, entity_type, description, mention_count, roadmap_id')
+    .eq('user_id', deps.userId)
+    .order('mention_count', { ascending: false })
+    .limit(120);
+
+  const allEntities = (Array.isArray(rawEntities) ? rawEntities : []) as Array<Record<string, unknown>>;
+  const scopedEntities = roadmapId
+    ? allEntities.filter((e) => !e.roadmap_id || e.roadmap_id === roadmapId)
+    : allEntities;
+
+  const { data: rawEdges } = await deps.db
+    .from('knowledge_relationships')
+    .select('id, source_entity_id, target_entity_id, relation_type, weight, evidence_excerpt, document_id, roadmap_id')
+    .eq('user_id', deps.userId)
+    .limit(200);
+
+  const allEdges = (Array.isArray(rawEdges) ? rawEdges : []) as Array<Record<string, unknown>>;
+  const entityNameById = new Map<string, string>();
+  for (const e of allEntities) {
+    if (e.id) entityNameById.set(String(e.id), String(e.name || e.normalized_name || ''));
+  }
+
+  const hydratedEdges = allEdges
+    .filter((edge) => !roadmapId || !edge.roadmap_id || edge.roadmap_id === roadmapId)
+    .map((edge) => ({
+      id: String(edge.id),
+      sourceEntityId: String(edge.source_entity_id),
+      sourceName: entityNameById.get(String(edge.source_entity_id)) || String(edge.source_entity_id),
+      targetEntityId: String(edge.target_entity_id),
+      targetName: entityNameById.get(String(edge.target_entity_id)) || String(edge.target_entity_id),
+      relationType: String(edge.relation_type || 'RELATES_TO'),
+      weight: Number(edge.weight) || 1,
+      evidenceExcerpt: String(edge.evidence_excerpt || ''),
+      documentId: edge.document_id ? String(edge.document_id) : null,
+    }))
+    .sort((a, b) => b.weight - a.weight);
+
+  return {
+    entityCount: scopedEntities.length,
+    relationshipCount: hydratedEdges.length,
+    entities: scopedEntities.slice(0, 40).map((e) => ({
+      id: String(e.id),
+      name: String(e.name || ''),
+      normalizedName: String(e.normalized_name || ''),
+      entityType: String(e.entity_type || 'concept'),
+      mentionCount: Number(e.mention_count) || 1,
+    })),
+    relationships: hydratedEdges.slice(0, 50),
+  };
 }
 
 interface RawSearchCandidate {
@@ -610,6 +822,181 @@ export class AdaptiveRetriever implements Retriever {
     }
   }
 
+  private async traverseGraphBackend(params: {
+    userId: string;
+    queryText: string;
+    roadmapId?: string;
+    maxHops?: number;
+    maxChunks?: number;
+  }): Promise<{
+    entitiesMatched: string[];
+    graphPaths: GraphPathTrace[];
+    chunks: RetrievedChunk[];
+  }> {
+    const seedTerms = extractSeedTermsFromQuery(params.queryText);
+    if (seedTerms.length === 0) {
+      return { entitiesMatched: [], graphPaths: [], chunks: [] };
+    }
+
+    if (typeof this.db.rpc === 'function') {
+      try {
+        const { data, error } = await this.db.rpc('traverse_knowledge_graph', {
+          p_user_id: params.userId,
+          p_seed_terms: seedTerms,
+          p_roadmap_id: resolveOptionalUuid(params.roadmapId),
+          p_max_hops: params.maxHops ?? 2,
+          p_max_chunks: params.maxChunks ?? 8,
+        });
+
+        if (!error && Array.isArray(data)) {
+          const pathMap = new Map<string, GraphPathTrace>();
+          const entitiesMatched = new Set<string>();
+          const chunks: RetrievedChunk[] = [];
+
+          for (const row of data as Array<Record<string, unknown>>) {
+            const hopDepth = Number(row.hop_depth) || 0;
+            const pathSummary = String(row.path_summary || '');
+            const graphScore = Math.max(0.15, Math.min(1, Number(row.graph_score) || 0.5));
+            const entName = String(row.entity_name || '');
+            if (hopDepth === 0 && entName) entitiesMatched.add(entName);
+            if (hopDepth > 0 && pathSummary && !pathMap.has(pathSummary)) {
+              pathMap.set(pathSummary, {
+                entityName: entName,
+                hopDepth,
+                pathSummary,
+                graphScore,
+              });
+            }
+            chunks.push({
+              chunkId: String(row.chunk_id),
+              documentId: String(row.document_id),
+              documentTitle: String(row.document_title || 'Document'),
+              content: String(row.content || ''),
+              score: graphScore,
+              strategy: 'graph',
+              sectionTitle: String(row.section_title || ''),
+              pageNumber: typeof row.page_number === 'number' ? row.page_number : null,
+              contentType: String(row.content_type || 'prose'),
+              metadata: {
+                ...(row.chunk_metadata as Record<string, unknown> | undefined),
+                graphHopDepth: hopDepth,
+                graphPath: pathSummary,
+              },
+            });
+          }
+
+          return {
+            entitiesMatched: Array.from(entitiesMatched),
+            graphPaths: Array.from(pathMap.values()).slice(0, 6),
+            chunks,
+          };
+        }
+      } catch (err) {
+        this.logger?.warn('rag_graph_rpc_fallback', {
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    // In-process BFS fallback querying normalized tables cleanly
+    try {
+      const [{ data: rawEntities }, { data: rawRels }, { data: rawMentions }, { data: rawChunks }] =
+        await Promise.all([
+          this.db
+            .from('knowledge_entities')
+            .select('id, name, normalized_name, entity_type, mention_count, roadmap_id')
+            .eq('user_id', params.userId)
+            .limit(300),
+          this.db
+            .from('knowledge_relationships')
+            .select('id, source_entity_id, target_entity_id, relation_type, weight, evidence_excerpt, document_id, chunk_id')
+            .eq('user_id', params.userId)
+            .limit(500),
+          this.db
+            .from('entity_chunk_mentions')
+            .select('entity_id, chunk_id, salience')
+            .eq('user_id', params.userId)
+            .limit(800),
+          this.db
+            .from('knowledge_chunks')
+            .select('id, document_id, roadmap_id, chunk_index, parent_chunk_index, section_title, page_number, content_type, content, metadata, knowledge_documents(title, status)')
+            .eq('user_id', params.userId)
+            .limit(300),
+        ]);
+
+      const entities: GraphEntity[] = (Array.isArray(rawEntities) ? rawEntities : [])
+        .filter((e: Record<string, unknown>) => !params.roadmapId || !e.roadmap_id || e.roadmap_id === params.roadmapId)
+        .map((e: Record<string, unknown>) => ({
+          id: String(e.id),
+          name: String(e.name || ''),
+          normalizedName: String(e.normalized_name || ''),
+          entityType: (e.entity_type || 'concept') as GraphEntity['entityType'],
+          mentionCount: Number(e.mention_count) || 1,
+          roadmapId: e.roadmap_id ? String(e.roadmap_id) : null,
+        }));
+
+      const relationships: GraphRelationship[] = (Array.isArray(rawRels) ? rawRels : []).map(
+        (r: Record<string, unknown>) => ({
+          id: String(r.id),
+          sourceEntityId: String(r.source_entity_id),
+          targetEntityId: String(r.target_entity_id),
+          relationType: String(r.relation_type || 'RELATES_TO'),
+          weight: Number(r.weight) || 1,
+          evidenceExcerpt: String(r.evidence_excerpt || ''),
+          documentId: r.document_id ? String(r.document_id) : null,
+          chunkId: r.chunk_id ? String(r.chunk_id) : null,
+        })
+      );
+
+      const mentions = (Array.isArray(rawMentions) ? rawMentions : []).map(
+        (m: Record<string, unknown>) => ({
+          entityId: String(m.entity_id),
+          chunkId: String(m.chunk_id),
+          salience: Number(m.salience) || 1,
+        })
+      );
+
+      const chunksById = new Map<string, RetrievedChunk>();
+      for (const row of (Array.isArray(rawChunks) ? rawChunks : []) as Array<Record<string, unknown>>) {
+        const docObj = (row.knowledge_documents || {}) as Record<string, unknown>;
+        if (docObj.status && docObj.status !== 'ready') continue;
+        const rowRm = resolveOptionalUuid(row.roadmap_id);
+        if (params.roadmapId && rowRm && rowRm !== params.roadmapId) continue;
+        chunksById.set(String(row.id), {
+          chunkId: String(row.id),
+          documentId: String(row.document_id),
+          documentTitle: String(docObj.title || row.document_title || 'Document'),
+          content: String(row.content || ''),
+          score: 0,
+          strategy: 'graph',
+          sectionTitle: String(row.section_title || ''),
+          pageNumber: typeof row.page_number === 'number' ? row.page_number : null,
+          chunkIndex: typeof row.chunk_index === 'number' ? row.chunk_index : undefined,
+          parentChunkIndex: typeof row.parent_chunk_index === 'number' ? row.parent_chunk_index : null,
+          contentType: String(row.content_type || 'prose'),
+          metadata: (row.metadata as Record<string, unknown>) || {},
+        });
+      }
+
+      const res = traverseGraphInMemory(params.queryText, {
+        entities,
+        relationships,
+        mentions,
+        chunksById,
+        maxHops: params.maxHops ?? 2,
+        maxChunks: params.maxChunks ?? 8,
+      });
+
+      return {
+        entitiesMatched: res.entitiesMatched,
+        graphPaths: res.graphPaths,
+        chunks: res.chunks,
+      };
+    } catch {
+      return { entitiesMatched: [], graphPaths: [], chunks: [] };
+    }
+  }
+
   async retrieve(query: RetrievalQuery): Promise<RetrievalResult> {
     const startedAt = Date.now();
     const cleanQuery = String(query.query || '').trim();
@@ -628,6 +1015,8 @@ export class AdaptiveRetriever implements Retriever {
         queryIntent: decision.queryIntent,
         chunks: [],
         citations: [],
+        graphPaths: [],
+        entitiesMatched: [],
         confidence: 1,
         insufficientEvidence: false,
         fallbackTriggered: false,
@@ -641,7 +1030,8 @@ export class AdaptiveRetriever implements Retriever {
     const requestedTopK = Math.max(1, Math.min(12, decision.dynamicTopK));
     const candidateLimit = Math.min(36, requestedTopK * 3);
 
-    const needsVector = strategyUsed === 'dense_vector' || strategyUsed === 'hybrid';
+    const needsVector =
+      strategyUsed === 'dense_vector' || strategyUsed === 'hybrid' || strategyUsed === 'graph';
     let queryEmbedding = needsVector ? await this.embedQuerySafe(cleanQuery) : null;
     if (strategyUsed === 'dense_vector' && !queryEmbedding) {
       strategyUsed = 'lexical';
@@ -653,8 +1043,44 @@ export class AdaptiveRetriever implements Retriever {
       queryEmbedding,
       roadmapId,
       matchCount: candidateLimit,
-      mode: strategyUsed,
+      mode: strategyUsed === 'graph' ? 'hybrid' : strategyUsed,
     });
+
+    let graphPaths: GraphPathTrace[] = [];
+    let entitiesMatched: string[] = [];
+
+    if (strategyUsed === 'graph' || decision.graphHint) {
+      const graphRes = await this.traverseGraphBackend({
+        userId: query.userId,
+        queryText: cleanQuery,
+        roadmapId,
+        maxHops: 2,
+        maxChunks: requestedTopK + 2,
+      });
+      graphPaths = graphRes.graphPaths;
+      entitiesMatched = graphRes.entitiesMatched;
+
+      if (graphRes.chunks.length > 0) {
+        const mergedMap = new Map<string, RetrievedChunk>();
+        for (const c of rawCandidates) {
+          mergedMap.set(c.chunkId, c);
+        }
+        for (const gc of graphRes.chunks) {
+          const prev = mergedMap.get(gc.chunkId);
+          if (!prev) {
+            mergedMap.set(gc.chunkId, gc);
+          } else {
+            mergedMap.set(gc.chunkId, {
+              ...prev,
+              score: Math.min(1, Math.max(prev.score, gc.score) + 0.12),
+              strategy: strategyUsed === 'graph' ? 'graph' : prev.strategy,
+              metadata: { ...prev.metadata, ...gc.metadata },
+            });
+          }
+        }
+        rawCandidates = Array.from(mergedMap.values());
+      }
+    }
 
     let reranked = rerankAndFilterChunks(cleanQuery, rawCandidates, {
       topK: requestedTopK,
@@ -664,21 +1090,21 @@ export class AdaptiveRetriever implements Retriever {
     let assessment = evaluateRetrievalQuality(cleanQuery, reranked, {
       queryIntent: decision.queryIntent,
       minConfidence: query.minConfidence ?? 0.34,
+      graphPathCount: graphPaths.length,
     });
 
     let fallbackTriggered = false;
     const expandedUsed = [...decision.expandedQueries];
 
-    // Confidence-aware fallback: widen strategy to hybrid multi-query + optional workspace scope when initial pass is weak
+    // Confidence-aware fallback: widen strategy to hybrid multi-query + graph traversal + workspace scope
     if (assessment.insufficientEvidence || reranked.length === 0) {
       fallbackTriggered = true;
-      strategyUsed = 'hybrid';
+      strategyUsed = graphPaths.length > 0 ? 'graph' : 'hybrid';
 
       if (!queryEmbedding) {
         queryEmbedding = await this.embedQuerySafe(cleanQuery);
       }
 
-      // Optional LLM query rewrite when deterministic variants aren't distinct & provider exists
       if (this.enableLlmQueryRewrite && this.provider && expandedUsed.length < 2) {
         try {
           const rw = buildLlmQueryRewritePrompt(cleanQuery, {
@@ -719,7 +1145,6 @@ export class AdaptiveRetriever implements Retriever {
           userId: query.userId,
           queryText: variant,
           queryEmbedding: variantEmb ?? queryEmbedding,
-          // Widen beyond single roadmap if initial scoped pass found nothing
           roadmapId: reranked.length === 0 ? undefined : roadmapId,
           matchCount: candidateLimit,
           mode: 'hybrid',
@@ -732,14 +1157,34 @@ export class AdaptiveRetriever implements Retriever {
         }
       }
 
+      if (graphPaths.length === 0) {
+        const graphFallback = await this.traverseGraphBackend({
+          userId: query.userId,
+          queryText: cleanQuery,
+          roadmapId: undefined,
+          maxHops: 2,
+          maxChunks: requestedTopK,
+        });
+        if (graphFallback.graphPaths.length > 0) {
+          graphPaths = graphFallback.graphPaths;
+          entitiesMatched = graphFallback.entitiesMatched;
+          for (const gc of graphFallback.chunks) {
+            if (!fallbackPool.has(gc.chunkId)) {
+              fallbackPool.set(gc.chunkId, gc);
+            }
+          }
+        }
+      }
+
       rawCandidates = Array.from(fallbackPool.values());
       reranked = rerankAndFilterChunks(cleanQuery, rawCandidates, {
         topK: requestedTopK,
-        strategy: 'hybrid',
+        strategy: strategyUsed,
       });
       assessment = evaluateRetrievalQuality(cleanQuery, reranked, {
         queryIntent: decision.queryIntent,
         minConfidence: query.minConfidence ?? 0.34,
+        graphPathCount: graphPaths.length,
       });
     }
 
@@ -767,6 +1212,8 @@ export class AdaptiveRetriever implements Retriever {
       queryIntent: decision.queryIntent,
       chunks: assembled.keptChunks,
       citations: assembled.citations,
+      graphPaths,
+      entitiesMatched,
       confidence: assessment.confidence,
       insufficientEvidence: assessment.insufficientEvidence,
       fallbackTriggered,

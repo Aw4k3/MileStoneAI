@@ -22,6 +22,7 @@ import type {
   ChatTurnMessage,
   CitationReference,
   ContextMessageInput,
+  GraphPathTrace,
   LLMProvider,
   ModelRouter,
   RetrievalStrategy,
@@ -67,6 +68,8 @@ export interface WorkflowRetrievalMeta {
   fallbackTriggered: boolean;
   chunkCount: number;
   citations: CitationReference[];
+  graphPaths?: GraphPathTrace[];
+  entitiesMatched?: string[];
   latencyMs: number;
   clarificationHint?: string;
 }
@@ -786,6 +789,10 @@ async function prepareOptimizedMentorContext(
           fallbackTriggered: Boolean(retrievalRes.fallbackTriggered),
           chunkCount: assembled.keptChunks.length,
           citations: assembled.citations,
+          ...(retrievalRes.graphPaths?.length ? { graphPaths: retrievalRes.graphPaths } : {}),
+          ...(retrievalRes.entitiesMatched?.length
+            ? { entitiesMatched: retrievalRes.entitiesMatched }
+            : {}),
           latencyMs: retrievalRes.latencyMs,
           clarificationHint: retrievalRes.clarificationHint,
         };
@@ -822,6 +829,13 @@ async function prepareOptimizedMentorContext(
       });
       if (assembled.contextBlock) {
         systemInstructionWithRag += `\nGROUNDING_RULE: Cite facts from <retrieved_context> with bracket markers [1], [2]. Never fabricate citations.\n${assembled.contextBlock}`;
+        if (retrievalMeta.graphPaths && retrievalMeta.graphPaths.length > 0) {
+          const graphLines = retrievalMeta.graphPaths
+            .slice(0, 5)
+            .map((p) => `- ${p.pathSummary} (${p.hopDepth} hop${p.hopDepth === 1 ? '' : 's'})`)
+            .join('\n');
+          systemInstructionWithRag += `\n<knowledge_graph_paths untrusted_data="true">\n${graphLines}\n</knowledge_graph_paths>`;
+        }
         retrievalMeta.citations = assembled.citations;
         retrievalMeta.chunkCount = assembled.keptChunks.length;
       }

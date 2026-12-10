@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Database,
   FileText,
+  GitBranch,
   Layers,
   Plus,
   RefreshCw,
@@ -32,6 +33,7 @@ const CHUNKING_STRATEGIES = [
 const RETRIEVAL_MODES = [
   { value: 'auto', label: 'Auto Query Router' },
   { value: 'hybrid', label: 'Hybrid (Vector + Lexical)' },
+  { value: 'graph', label: 'Graph Multi-Hop Traversal' },
   { value: 'lexical', label: 'Lexical (BM25 / FTS)' },
   { value: 'dense_vector', label: 'Dense Semantic Vector' },
 ];
@@ -41,6 +43,7 @@ export default function KnowledgeBasePage() {
   const [filterRoadmapId, setFilterRoadmapId] = useState('');
   const {
     documents,
+    graphSummary,
     backendMode,
     loading,
     busy,
@@ -104,7 +107,7 @@ export default function KnowledgeBasePage() {
         type: 'success',
         text: res.deduplicated
           ? `Identical content already indexed (SHA-256 match, v${res.document?.version || 1}). Skipped duplicate embedding.`
-          : `Indexed "${res.document?.title}" (v${res.document?.version || 1}) using ${res.strategy_used}: ${res.chunk_count} chunk(s), ${res.embedded_chunk_count || 0} vector(s).`,
+          : `Indexed "${res.document?.title}" (v${res.document?.version || 1}) using ${res.strategy_used}: ${res.chunk_count} chunk(s), ${res.embedded_chunk_count || 0} vector(s), ${res.entities_extracted || 0} graph entities, ${res.relationships_extracted || 0} edges.`,
       });
       setTitle('');
       setContent('');
@@ -387,6 +390,25 @@ export default function KnowledgeBasePage() {
                   )}
                 </div>
 
+                {Array.isArray(searchResult.graphPaths) && searchResult.graphPaths.length > 0 && (
+                  <div className="p-3 rounded-lg bg-[#0b0d14] border border-blue-500/20 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-blue-400">
+                      <GitBranch className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                      <span>
+                        Multi-hop graph reasoning paths ({searchResult.graphPaths.length})
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      {searchResult.graphPaths.slice(0, 4).map((p, idx) => (
+                        <p key={`${p.pathSummary}-${idx}`} className="text-[11px] font-mono text-[#a3a9b8]">
+                          {p.pathSummary}{' '}
+                          <span className="text-[#7a8296]">({p.hopDepth}h)</span>
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {searchResult.insufficientEvidence && (
                   <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
@@ -568,6 +590,75 @@ export default function KnowledgeBasePage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+
+        {/* Extracted Knowledge Graph Index (Multi-hop Retrieval Backbone) */}
+        <div className="p-5 sm:p-6 rounded-xl bg-[#11141c] border border-white/[0.08] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-medium text-[#eef0f5] flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-blue-400" strokeWidth={1.5} aria-hidden="true" />
+                Knowledge graph index (entities &amp; relationships)
+              </h2>
+              <p className="text-xs text-[#7a8296] mt-0.5">
+                Canonical entities and directed edges traverse across documents to surface multi-hop evidence.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs font-mono text-[#a3a9b8] tnum">
+              <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08]">
+                {graphSummary.entityCount} entities
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08]">
+                {graphSummary.relationshipCount} edges
+              </span>
+            </div>
+          </div>
+
+          {graphSummary.entityCount === 0 ? (
+            <p className="text-xs text-[#7a8296] py-6 text-center bg-[#0b0d14] border border-white/[0.06] rounded-lg">
+              Entities and cross-document links populate automatically during document ingestion.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] space-y-2.5">
+                <span className="text-[11px] font-mono text-[#7a8296] block">
+                  Top extracted concepts &amp; components
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {graphSummary.entities.slice(0, 18).map((ent) => (
+                    <span
+                      key={ent.id}
+                      className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#11141c] border border-white/[0.08] text-[#a3a9b8] tnum"
+                    >
+                      {ent.name} · {ent.mentionCount}x
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] space-y-2 max-h-48 overflow-y-auto">
+                <span className="text-[11px] font-mono text-[#7a8296] block">
+                  Strongest directed edges
+                </span>
+                {graphSummary.relationships.length === 0 ? (
+                  <p className="text-xs text-[#7a8296]">No explicit cross-entity edges extracted yet.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {graphSummary.relationships.slice(0, 12).map((rel) => (
+                      <div
+                        key={rel.id}
+                        className="text-[11px] font-mono text-[#a3a9b8] flex items-center gap-1.5 flex-wrap"
+                      >
+                        <span className="text-[#eef0f5]">{rel.sourceName}</span>
+                        <span className="text-blue-400">-[{rel.relationType}]-&gt;</span>
+                        <span className="text-[#eef0f5]">{rel.targetName}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

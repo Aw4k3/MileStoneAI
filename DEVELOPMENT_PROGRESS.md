@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 3 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 4 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -58,16 +58,24 @@ Updated: **Phase 3 Complete** (`100% Free & Open-Source Stack`)
   - Built `/knowledge` (`KnowledgeBasePage.jsx` + `useKnowledgeBase.js`) and retrieval/citation transparency badges in `ChatPage.jsx`.
 - **Verification:** `15` Vitest test files (`38` tests) passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly.
 
+### Phase 4: Graph-Enhanced Retrieval (GraphRAG)
+- **Database Schema (`supabase/migrations/20261211020000_graph_rag.sql`):**
+  - Added `public.knowledge_entities` (canonical normalized deduplication across documents + mention counts), `public.knowledge_relationships` (typed directed edges `USES`, `DEPENDS_ON`, `IMPLEMENTS`, `ENFORCES`, `CONNECTS_TO`, `PART_OF`, `MITIGATES`, `RELATES_TO`, `CO_OCCURS`), `public.entity_chunk_mentions`, and recursive CTE RPC `public.traverse_knowledge_graph()` (up to 3 hops, cycle-guarded, under RLS + least-privilege grants).
+- **Entity Extraction, Multi-Hop Traversal & Service Integration (`_shared/core/rag/`, `ragService.ts`, `aiWorkflows.ts`):**
+  - Created `graphExtractor.ts` (deterministic technical entity & syntactic relation extraction across headings, symbols, and prose + optional Lite LLM JSON merge) and `graphRetriever.ts` (seed matching + bidirectional multi-hop BFS traversal).
+  - Updated `queryRouter.ts` so `relational` queries route directly to `strategy = 'graph'`, updated `reranker.ts` to preserve multi-hop bridge chunk scores and factor structural path confidence, and updated `AdaptiveRetriever` + `ingestDocumentWorkflow` to build cross-doc graphs and pull bridge evidence + `<knowledge_graph_paths>` during relational lookups and fallbacks.
+  - Added Edge `graph` action on `knowledge-base`, updated `/knowledge` (`KnowledgeBasePage.jsx` + `useKnowledgeBase.js`) with a live Knowledge Graph index and reasoning path inspector, and added graph path indicators to `ChatPage.jsx`.
+- **Verification:** `18` Vitest test files (`42` tests) passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly.
+
 ---
 
 ## In Progress
-- None (Phase 3 verification complete; ready to proceed to Phase 4).
+- None (Phase 4 verification complete; ready to proceed to Phase 5).
 
 ---
 
 ## Pending Roadmap
 
-- [ ] **Phase 4:** Graph-Enhanced Retrieval (entity & relationship extraction in Postgres, multi-hop graph traversal integration into retriever)
 - [ ] **Phase 5:** MCP Server (official `@modelcontextprotocol/sdk` Tools, Resources, Prompts over both stateless Streamable HTTP and local `stdio` CLI)
 - [ ] **Phase 6:** MCP Client & Controlled Agent Loop (server-side MCP registry + discovery, trust/confirmation gates, bounded iteration tool orchestration + UI traces)
 - [ ] **Phase 7:** Observability, Evaluation Dataset & Benchmarks (Recall@K / MRR / nDCG / faithfulness / token savings dashboard with non-fabricated benchmarks)

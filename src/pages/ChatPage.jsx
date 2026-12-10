@@ -359,6 +359,16 @@ export default function ChatPage() {
                             <span className="tnum">
                               {Math.round((msg.telemetry.retrieval.confidence || 0) * 100)}% conf
                             </span>
+                            {Array.isArray(msg.telemetry.retrieval.graphPaths) &&
+                              msg.telemetry.retrieval.graphPaths.length > 0 && (
+                                <span
+                                  className="text-blue-300"
+                                  title={msg.telemetry.retrieval.graphPaths.map((p) => p.pathSummary).join(' | ')}
+                                >
+                                  · {msg.telemetry.retrieval.graphPaths.length} graph path
+                                  {msg.telemetry.retrieval.graphPaths.length === 1 ? '' : 's'}
+                                </span>
+                              )}
                             {msg.telemetry.retrieval.fallbackTriggered && (
                               <span className="text-amber-300">· query expanded</span>
                             )}

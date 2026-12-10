@@ -256,11 +256,64 @@ export interface CitationReference {
   score: number;
 }
 
+export type GraphEntityType =
+  | 'concept'
+  | 'technology'
+  | 'pattern'
+  | 'component'
+  | 'requirement'
+  | 'person'
+  | 'metric'
+  | 'workflow';
+
+export type GraphRelationType =
+  | 'USES'
+  | 'DEPENDS_ON'
+  | 'IMPLEMENTS'
+  | 'ENFORCES'
+  | 'CONNECTS_TO'
+  | 'PART_OF'
+  | 'MITIGATES'
+  | 'RELATES_TO'
+  | 'CO_OCCURS';
+
+export interface GraphEntity {
+  id: string;
+  name: string;
+  normalizedName: string;
+  entityType: GraphEntityType;
+  description?: string;
+  mentionCount: number;
+  roadmapId?: string | null;
+}
+
+export interface GraphRelationship {
+  id: string;
+  sourceEntityId: string;
+  sourceName?: string;
+  targetEntityId: string;
+  targetName?: string;
+  relationType: GraphRelationType | string;
+  weight: number;
+  evidenceExcerpt?: string;
+  documentId?: string | null;
+  chunkId?: string | null;
+}
+
+export interface GraphPathTrace {
+  entityName: string;
+  hopDepth: number;
+  pathSummary: string;
+  graphScore: number;
+}
+
 export interface RetrievalResult {
   strategyUsed: RetrievalStrategy;
   queryIntent?: QueryIntent;
   chunks: RetrievedChunk[];
   citations?: CitationReference[];
+  graphPaths?: GraphPathTrace[];
+  entitiesMatched?: string[];
   confidence: number;
   insufficientEvidence: boolean;
   fallbackTriggered?: boolean;

@@ -18,7 +18,7 @@ const CONVERSATIONAL_ONLY_RE =
   /^(?:hi|hello|hey|thanks|thank you|got it|ok|okay|cool|awesome|great|nice|bye|sounds good|makes sense)[!.?\s]*$/i;
 
 const RELATIONAL_RE =
-  /\b(relat(?:e|ed|es|ion|ionship)|connect(?:s|ed|ion)|depend(?:s|ency|encies)|prerequisite|between\s+\w+\s+and\s+\w+|impact(?:s|ed)?\s+on|upstream|downstream|cause[sd]?\s+by|how\s+does\s+.+\s+affect)\b/i;
+  /\b(relat(?:e|ed|es|ion|ionship)|connect(?:s|ed|ion)?|depend(?:s|ency|encies)|prerequisite|between\s+.+\s+and\s+.+|impact(?:s|ed)?\s+on|upstream|downstream|cause[sd]?\s+by|how\s+does\s+.+\s+affect|link(?:s|ed)?\s+to|leads?\s+to|pathway\s+from|multi-hop)\b/i;
 
 const EXACT_FACTUAL_RE =
   /`[^`]+`|"[^"]+"|\b[a-z]+_[a-z0-9_]+\b|\b[A-Z][a-z]+[A-Z][A-Za-z0-9]+\b|\b(?:ERR_[A-Z0-9_]+|HTTP\s*\d{3}|SQLSTATE|--[a-z-]+)\b|(?:\.[a-z]{1,4}\b|\/[a-z0-9_-]+)/;
@@ -131,13 +131,12 @@ export function classifyRetrievalIntent(
     return {
       needsRetrieval: true,
       queryIntent: 'relational',
-      // Phase 3 routes relational queries through multi-chunk hybrid search + graphHint flag ready for Phase 4 GraphRAG
-      recommendedStrategy: 'hybrid',
+      recommendedStrategy: 'graph',
       graphHint: true,
       isAmbiguous,
       expandedQueries,
-      dynamicTopK: Math.min(8, baseTopK + 2),
-      reason: 'Relationship/dependency query detected; using wider hybrid pass (graphHint=true for Phase 4).',
+      dynamicTopK: Math.min(8, baseTopK + 3),
+      reason: 'Relationship/multi-hop query detected; routed to knowledge graph traversal + hybrid evidence.',
     };
   }
 

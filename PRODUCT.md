@@ -25,7 +25,7 @@ Web and desktop browsers (plus PWA mobile/tablet), typically during active study
 - Interactive deliverables checklists with real-time progress recalculation.
 - 3-Question Micro-Quiz gate required to verify mastery before milestone completion.
 - Context-aware streaming AI mentor chat with persona switching, active milestone context injection, rolling conversation memory compression, and cited RAG grounding.
-- Adaptive Hybrid RAG knowledge base (`/knowledge`) supporting multi-strategy document ingestion (`structure_aware`, `semantic`, `recursive`, `fixed_overlap`), `pgvector` 768-dim + Postgres FTS search, and query-routed retrieval transparency.
+- Adaptive Hybrid & GraphRAG knowledge base (`/knowledge`) supporting multi-strategy ingestion, `pgvector` 768-dim + Postgres FTS hybrid search, and multi-hop entity/relationship traversal across documents.
 - Complexity-aware model routing (`Auto`, `Eco`, `Balanced`, `Pro`) and `/analytics` Token Optimization Dashboard comparing optimized runs against unoptimized baselines.
 - 1-click adaptive rebalance schedule.
 - Multi-format data export (Markdown, iCalendar, JSON).

@@ -25,7 +25,7 @@ describe('Adaptive Query Router, MMR Reranker & Grounded Assembly', () => {
     const relational = classifyRetrievalIntent('How does knowledge_chunks relate to knowledge_documents?');
     expect(relational.queryIntent).toBe('relational');
     expect(relational.graphHint).toBe(true);
-    expect(relational.recommendedStrategy).toBe('hybrid');
+    expect(relational.recommendedStrategy).toBe('graph');
 
     const ambiguous = classifyRetrievalIntent('how does it work?', {
       activeMilestone: 'Tokio Bounded Channels',

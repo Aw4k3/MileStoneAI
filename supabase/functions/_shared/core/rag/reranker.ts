@@ -133,7 +133,10 @@ export function rerankAndFilterChunks(
       const vec = chunk.vectorScore ?? (chunk.strategy === 'dense_vector' ? chunk.score : 0);
 
       let relevance: number;
-      if (strategy === 'lexical') {
+      if (chunk.strategy === 'graph' || chunk.metadata?.graphHopDepth !== undefined) {
+        const graphScore = Math.max(0, Number(chunk.score) || 0);
+        relevance = graphScore * 0.68 + lex * 0.22 + vec * 0.1;
+      } else if (strategy === 'lexical') {
         relevance = lex * 0.85 + Math.min(0.15, (Number(chunk.score) || 0) * 0.15);
       } else if (strategy === 'dense_vector') {
         relevance = vec > 0 ? vec * 0.8 + lex * 0.2 : Number(chunk.score) || lex;
@@ -205,6 +208,7 @@ export function evaluateRetrievalQuality(
   options: {
     queryIntent?: QueryIntent;
     minConfidence?: number;
+    graphPathCount?: number;
   } = {}
 ): RetrievalQualityAssessment {
   const minConfidence = options.minConfidence ?? 0.34;
@@ -223,7 +227,7 @@ export function evaluateRetrievalQuality(
   const topScore = Number(top.score) || 0;
   const qTerms = Array.from(new Set(extractQueryKeywords(query)));
   const combinedText = chunks
-    .slice(0, 3)
+    .slice(0, 4)
     .map((c) => `${c.documentTitle} ${c.sectionTitle || ''} ${c.content}`.toLowerCase())
     .join(' ');
 
@@ -237,8 +241,16 @@ export function evaluateRetrievalQuality(
     chunks.slice(0, 3).reduce((sum, c) => sum + (Number(c.score) || 0), 0) /
     Math.min(3, chunks.length);
 
+  const graphSupportBonus =
+    options.graphPathCount && options.graphPathCount > 0 && topScore > 0.2
+      ? Math.min(0.15, options.graphPathCount * 0.05)
+      : 0;
+
   const confidence = Number(
-    Math.max(0, Math.min(1, topScore * 0.52 + avgTop3 * 0.23 + lexicalCoverage * 0.25)).toFixed(3)
+    Math.max(
+      0,
+      Math.min(1, topScore * 0.5 + avgTop3 * 0.22 + lexicalCoverage * 0.23 + graphSupportBonus)
+    ).toFixed(3)
   );
 
   // Guard against false-positive vector matches that have zero lexical support on factual lookups

@@ -12,6 +12,7 @@ import {
   AdaptiveRetriever,
   deleteDocumentWorkflow,
   getDocumentDetailWorkflow,
+  getKnowledgeGraphWorkflow,
   ingestDocumentWorkflow,
   listDocumentsWorkflow,
 } from "../_shared/services/ragService.ts";
@@ -65,6 +66,10 @@ serve(async (req: Request) => {
       }
       case "delete": {
         const res = await deleteDocumentWorkflow(deps, payload);
+        return jsonResponse(res as unknown as Record<string, unknown>, 200, corsHeaders);
+      }
+      case "graph": {
+        const res = await getKnowledgeGraphWorkflow(deps, payload);
         return jsonResponse(res as unknown as Record<string, unknown>, 200, corsHeaders);
       }
       case "search": {

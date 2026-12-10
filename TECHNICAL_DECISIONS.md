@@ -100,3 +100,12 @@ All decisions below strictly satisfy the **100% Free and Open-Source Infrastruct
 - **Context:** Blindly running semantic search on greetings wastes quota, adjacent overlapping chunks crowd context windows, and low-confidence retrieval induces citation hallucinations.
 - **Decision:** Classify queries (`conversational -> direct`, exact error/symbol patterns -> `lexical`, conceptual questions -> `dense_vector`, relational questions -> `hybrid + graphHint`, short/ambiguous -> expanded multi-query `hybrid`), rerank with Maximal Marginal Relevance (`lambda = 0.76`), trigger fallback expansion on low confidence, wrap chunks in `<retrieved_context untrusted_data="true">`, and instruct the model never to invent citations when `insufficientEvidence = true`.
 - **Consequences:** Retrieval adapts per query without manual knobs while preserving prompt-injection resistance and citation integrity.
+
+---
+
+## ADR-012: PostgreSQL 17 Adjacency Tables + Recursive CTE Multi-Hop Traversal Over Dedicated Graph DB
+
+- **Status:** Accepted (Phase 4)
+- **Context:** Hosted graph databases (e.g. Neo4j Aura) introduce external network hops, dual-auth drift, or strict free-tier limits/suspensions, whereas Milestone AI already runs RLS-enforced Supabase Postgres 17.
+- **Decision:** Model canonical entities (`knowledge_entities`), directed typed edges (`knowledge_relationships`), and chunk salience mentions (`entity_chunk_mentions`) inside Postgres, indexed per user/roadmap, paired with a deterministic extractor (`graphExtractor.ts`), optional Lite LLM enrichment, and bounded recursive traversal (`traverse_knowledge_graph()` RPC + identical `traverseGraphInMemory()` BFS) up to 2–3 hops.
+- **Consequences:** Zero extra cost or infrastructure; multi-hop relational queries retrieve cross-document bridge chunks cleanly alongside `pgvector` and GIN FTS under identical user RLS isolation.

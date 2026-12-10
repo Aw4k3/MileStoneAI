@@ -93,6 +93,9 @@ export function useSettings() {
     const ops = await Promise.all([
       supabase.from('chat_messages').delete().eq('user_id', user.id),
       supabase.from('conversation_memory').delete().eq('user_id', user.id),
+      supabase.from('entity_chunk_mentions').delete().eq('user_id', user.id),
+      supabase.from('knowledge_relationships').delete().eq('user_id', user.id),
+      supabase.from('knowledge_entities').delete().eq('user_id', user.id),
       supabase.from('knowledge_documents').delete().eq('user_id', user.id),
       supabase.from('retrieval_events').delete().eq('user_id', user.id),
       supabase.from('token_usage_logs').delete().eq('user_id', user.id),

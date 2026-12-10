@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { chunkDocument } from '../../supabase/functions/_shared/core/rag/chunking.ts';
+import { extractDocumentGraph } from '../../supabase/functions/_shared/core/rag/graphExtractor.ts';
+import { traverseGraphInMemory } from '../../supabase/functions/_shared/core/rag/graphRetriever.ts';
 import {
   extractDocumentMetadata,
   inferSourceType,
@@ -24,17 +26,24 @@ function getLocalKbKey(userId) {
 }
 
 function loadLocalKb(userId) {
-  if (typeof localStorage === 'undefined') return { documents: [], chunks: [] };
+  const empty = { documents: [], chunks: [], entities: [], relationships: [], mentions: [] };
+  if (typeof localStorage === 'undefined') return empty;
   try {
     const raw = localStorage.getItem(getLocalKbKey(userId));
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed && Array.isArray(parsed.documents) && Array.isArray(parsed.chunks)) {
-      return parsed;
+      return {
+        documents: parsed.documents,
+        chunks: parsed.chunks,
+        entities: Array.isArray(parsed.entities) ? parsed.entities : [],
+        relationships: Array.isArray(parsed.relationships) ? parsed.relationships : [],
+        mentions: Array.isArray(parsed.mentions) ? parsed.mentions : [],
+      };
     }
   } catch {
     // Non-fatal
   }
-  return { documents: [], chunks: [] };
+  return empty;
 }
 
 function saveLocalKb(userId, store) {
@@ -82,10 +91,34 @@ async function callKnowledgeEdge(action, payload = {}) {
 export function useKnowledgeBase(filterRoadmapId = '') {
   const { user } = useAuth();
   const [documents, setDocuments] = useState([]);
+  const [graphSummary, setGraphSummary] = useState({
+    entityCount: 0,
+    relationshipCount: 0,
+    entities: [],
+    relationships: [],
+  });
   const [backendMode, setBackendMode] = useState('local');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  const buildLocalGraphSummary = useCallback((store, rmId) => {
+    const ents = (store.entities || []).filter((e) => !rmId || !e.roadmapId || e.roadmapId === rmId);
+    const entNameMap = new Map((store.entities || []).map((e) => [e.id, e.name]));
+    const rels = (store.relationships || [])
+      .filter((r) => !rmId || !r.roadmapId || r.roadmapId === rmId)
+      .map((r) => ({
+        ...r,
+        sourceName: r.sourceName || entNameMap.get(r.sourceEntityId) || r.sourceEntityId,
+        targetName: r.targetName || entNameMap.get(r.targetEntityId) || r.targetEntityId,
+      }));
+    return {
+      entityCount: ents.length,
+      relationshipCount: rels.length,
+      entities: [...ents].sort((a, b) => (b.mentionCount || 1) - (a.mentionCount || 1)).slice(0, 40),
+      relationships: [...rels].sort((a, b) => (b.weight || 1) - (a.weight || 1)).slice(0, 50),
+    };
+  }, []);
 
   const refreshDocuments = useCallback(async () => {
     setLoading(true);
@@ -97,16 +130,26 @@ export function useKnowledgeBase(filterRoadmapId = '') {
         ? local.documents.filter((d) => !d.roadmap_id || d.roadmap_id === filterRoadmapId)
         : local.documents;
       setDocuments(filtered);
+      setGraphSummary(buildLocalGraphSummary(local, filterRoadmapId));
       setBackendMode('local');
       setLoading(false);
       return;
     }
 
     try {
-      const res = await callKnowledgeEdge('list', {
-        roadmapId: filterRoadmapId || undefined,
-      });
-      setDocuments(Array.isArray(res.documents) ? res.documents : []);
+      const [listRes, graphRes] = await Promise.all([
+        callKnowledgeEdge('list', { roadmapId: filterRoadmapId || undefined }),
+        callKnowledgeEdge('graph', { roadmapId: filterRoadmapId || undefined }).catch(() => null),
+      ]);
+      setDocuments(Array.isArray(listRes.documents) ? listRes.documents : []);
+      if (graphRes) {
+        setGraphSummary({
+          entityCount: graphRes.entityCount || 0,
+          relationshipCount: graphRes.relationshipCount || 0,
+          entities: Array.isArray(graphRes.entities) ? graphRes.entities : [],
+          relationships: Array.isArray(graphRes.relationships) ? graphRes.relationships : [],
+        });
+      }
       setBackendMode('cloud');
     } catch (err) {
       console.warn('Knowledge-base cloud notice (falling back to local store):', err?.message);
@@ -115,11 +158,12 @@ export function useKnowledgeBase(filterRoadmapId = '') {
         ? local.documents.filter((d) => !d.roadmap_id || d.roadmap_id === filterRoadmapId)
         : local.documents;
       setDocuments(filtered);
+      setGraphSummary(buildLocalGraphSummary(local, filterRoadmapId));
       setBackendMode('local');
     } finally {
       setLoading(false);
     }
-  }, [user, filterRoadmapId]);
+  }, [user, filterRoadmapId, buildLocalGraphSummary]);
 
   useEffect(() => {
     refreshDocuments();
@@ -224,9 +268,72 @@ export function useKnowledgeBase(filterRoadmapId = '') {
           metadata: c.metadata,
         }));
 
+        const docGraph = extractDocumentGraph(newDoc.title, chunked.chunks);
+        const entities = [...(store.entities || [])];
+        const relationships = [...(store.relationships || [])];
+        const mentions = [...(store.mentions || [])];
+        const chunkIdByIdx = new Map(newChunks.map((c) => [c.chunk_index, c.id]));
+        const entByNorm = new Map(entities.map((e) => [e.normalizedName, e]));
+
+        let entitiesAdded = 0;
+        let edgesAdded = 0;
+        for (const ent of docGraph.entities) {
+          let targetEnt = entByNorm.get(ent.normalizedName);
+          if (targetEnt) {
+            targetEnt.mentionCount += ent.mentionCount;
+          } else {
+            targetEnt = {
+              id: `ent_${Date.now()}_${entities.length}_${Math.random().toString(36).slice(2, 5)}`,
+              name: ent.name,
+              normalizedName: ent.normalizedName,
+              entityType: ent.entityType,
+              mentionCount: ent.mentionCount,
+              roadmapId: newDoc.roadmap_id,
+            };
+            entities.push(targetEnt);
+            entByNorm.set(ent.normalizedName, targetEnt);
+          }
+          entitiesAdded += 1;
+          for (const ref of ent.chunkSalience) {
+            const cId = chunkIdByIdx.get(ref.chunkIndex);
+            if (cId) {
+              mentions.push({ entityId: targetEnt.id, documentId: docId, chunkId: cId, salience: ref.salience });
+            }
+          }
+        }
+
+        const relKeySet = new Set(
+          relationships.map((r) => `${r.sourceEntityId}|${r.relationType}|${r.targetEntityId}`)
+        );
+        for (const rel of docGraph.relationships) {
+          const src = entByNorm.get(rel.sourceNormalizedName);
+          const tgt = entByNorm.get(rel.targetNormalizedName);
+          if (!src || !tgt || src.id === tgt.id) continue;
+          const rKey = `${src.id}|${rel.relationType}|${tgt.id}`;
+          if (relKeySet.has(rKey)) continue;
+          relKeySet.add(rKey);
+          relationships.push({
+            id: `rel_${Date.now()}_${relationships.length}`,
+            sourceEntityId: src.id,
+            sourceName: src.name,
+            targetEntityId: tgt.id,
+            targetName: tgt.name,
+            relationType: rel.relationType,
+            weight: rel.weight,
+            evidenceExcerpt: rel.evidenceExcerpt,
+            documentId: docId,
+            chunkId: chunkIdByIdx.get(rel.chunkIndex) || null,
+            roadmapId: newDoc.roadmap_id,
+          });
+          edgesAdded += 1;
+        }
+
         saveLocalKb(user?.id, {
           documents: [newDoc, ...store.documents],
           chunks: [...newChunks, ...store.chunks],
+          entities,
+          relationships,
+          mentions,
         });
         await refreshDocuments();
         return {
@@ -235,6 +342,8 @@ export function useKnowledgeBase(filterRoadmapId = '') {
           strategy_used: chunked.strategyUsed,
           chunk_count: chunked.chunks.length,
           embedded_chunk_count: 0,
+          entities_extracted: entitiesAdded,
+          relationships_extracted: edgesAdded,
           mode: 'local',
         };
       } catch (err) {
@@ -280,9 +389,19 @@ export function useKnowledgeBase(filterRoadmapId = '') {
           }
         }
         const store = loadLocalKb(user?.id);
+        const remainingDocs = store.documents.filter((d) => d.id !== documentId);
+        const remainingChunks = store.chunks.filter((c) => c.document_id !== documentId);
+        const remainingMentions = (store.mentions || []).filter((m) => m.documentId !== documentId);
+        const remainingRels = (store.relationships || []).filter((r) => r.documentId !== documentId);
+        const activeEntityIds = new Set(remainingMentions.map((m) => m.entityId));
+        const remainingEntities = (store.entities || []).filter((e) => activeEntityIds.has(e.id));
+
         saveLocalKb(user?.id, {
-          documents: store.documents.filter((d) => d.id !== documentId),
-          chunks: store.chunks.filter((c) => c.document_id !== documentId),
+          documents: remainingDocs,
+          chunks: remainingChunks,
+          entities: remainingEntities,
+          relationships: remainingRels,
+          mentions: remainingMentions,
         });
         await refreshDocuments();
       } finally {
@@ -331,10 +450,11 @@ export function useKnowledgeBase(filterRoadmapId = '') {
         (c) => !roadmapId || !c.roadmap_id || c.roadmap_id === roadmapId
       );
 
-      const scored = scopedChunks
-        .map((c) => {
-          const lex = scoreChunkLexical(query, c.content, c.section_title);
-          return {
+      const candidateMap = new Map();
+      for (const c of scopedChunks) {
+        const lex = scoreChunkLexical(query, c.content, c.section_title);
+        if (lex > 0) {
+          candidateMap.set(c.id, {
             chunkId: c.id,
             documentId: c.document_id,
             documentTitle: c.document_title || 'Document',
@@ -342,23 +462,71 @@ export function useKnowledgeBase(filterRoadmapId = '') {
             score: lex,
             lexicalScore: lex,
             vectorScore: 0,
-            strategy: 'lexical',
+            strategy: decision.recommendedStrategy === 'graph' ? 'graph' : 'lexical',
             sectionTitle: c.section_title,
             pageNumber: c.page_number,
             chunkIndex: c.chunk_index,
             parentChunkIndex: c.parent_chunk_index,
             contentType: c.content_type,
             metadata: c.metadata || {},
-          };
-        })
-        .filter((c) => c.score > 0);
+          });
+        }
+      }
 
-      const reranked = rerankAndFilterChunks(query, scored, {
+      let graphPaths = [];
+      let entitiesMatched = [];
+      if (decision.recommendedStrategy === 'graph' || decision.graphHint) {
+        const chunksById = new Map(
+          scopedChunks.map((c) => [
+            c.id,
+            {
+              chunkId: c.id,
+              documentId: c.document_id,
+              documentTitle: c.document_title || 'Document',
+              content: c.content,
+              score: 0,
+              strategy: 'graph',
+              sectionTitle: c.section_title,
+              pageNumber: c.page_number,
+              chunkIndex: c.chunk_index,
+              parentChunkIndex: c.parent_chunk_index,
+              contentType: c.content_type,
+              metadata: c.metadata || {},
+            },
+          ])
+        );
+        const graphOut = traverseGraphInMemory(query, {
+          entities: (store.entities || []).filter((e) => !roadmapId || !e.roadmapId || e.roadmapId === roadmapId),
+          relationships: store.relationships || [],
+          mentions: store.mentions || [],
+          chunksById,
+          maxHops: 2,
+          maxChunks: topK + 2,
+        });
+        graphPaths = graphOut.graphPaths;
+        entitiesMatched = graphOut.entitiesMatched;
+        for (const gc of graphOut.chunks) {
+          const prev = candidateMap.get(gc.chunkId);
+          if (!prev) {
+            candidateMap.set(gc.chunkId, gc);
+          } else {
+            candidateMap.set(gc.chunkId, {
+              ...prev,
+              score: Math.min(1, Math.max(prev.score, gc.score) + 0.12),
+              strategy: 'graph',
+              metadata: { ...prev.metadata, ...gc.metadata },
+            });
+          }
+        }
+      }
+
+      const reranked = rerankAndFilterChunks(query, Array.from(candidateMap.values()), {
         topK,
-        strategy: 'lexical',
+        strategy: decision.recommendedStrategy,
       });
       const quality = evaluateRetrievalQuality(query, reranked, {
         queryIntent: decision.queryIntent,
+        graphPathCount: graphPaths.length,
       });
       const assembled = assembleGroundedContext(reranked, { query });
 
@@ -367,6 +535,8 @@ export function useKnowledgeBase(filterRoadmapId = '') {
         queryIntent: decision.queryIntent,
         chunks: assembled.keptChunks,
         citations: assembled.citations,
+        graphPaths,
+        entitiesMatched,
         confidence: quality.confidence,
         insufficientEvidence: quality.insufficientEvidence,
         fallbackTriggered: false,
@@ -380,6 +550,7 @@ export function useKnowledgeBase(filterRoadmapId = '') {
 
   return {
     documents,
+    graphSummary,
     backendMode,
     loading,
     busy,
