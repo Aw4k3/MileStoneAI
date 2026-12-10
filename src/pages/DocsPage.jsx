@@ -25,10 +25,19 @@ import {
   ArrowRight,
   RefreshCw,
   Compass,
+  Menu,
+  X,
 } from 'lucide-react';
 import BrandMark from '../components/common/BrandMark';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
+
+const DOCS_TABS = [
+  { id: 'pitch', label: 'Pitch deck', short: 'Deck', icon: Presentation },
+  { id: 'technical', label: 'Technical spec', short: 'Tech', icon: Terminal },
+  { id: 'telemetry', label: 'Live status', short: 'Status', icon: Activity },
+  { id: 'team', label: 'Team', short: 'Team', icon: Users },
+];
 
 const PITCH_SLIDES = [
   {
@@ -261,7 +270,7 @@ const PITCH_SLIDES = [
     stat: '3x',
     statLabel: 'Higher milestone completion vs traditional MOOCs',
     content: (
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto max-w-full min-w-0">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
             <tr className="border-b border-white/[0.1] text-[#7a8296]">
@@ -622,6 +631,7 @@ const TEAM_MEMBERS = [
 export default function DocsPage() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('pitch');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [copiedKey, setCopiedKey] = useState('');
 
@@ -629,9 +639,20 @@ export default function DocsPage() {
   const [probeResult, setProbeResult] = useState(null);
 
   const currentSlide = PITCH_SLIDES[currentSlideIndex];
+  const activeTabMeta = DOCS_TABS.find((tab) => tab.id === activeTab) || DOCS_TABS[0];
+  const ActiveTabIcon = activeTabMeta.icon;
+
+  const handleSelectTab = (tabId) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        return;
+      }
       if (activeTab !== 'pitch') return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
@@ -645,7 +666,7 @@ export default function DocsPage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab]);
+  }, [activeTab, mobileMenuOpen]);
 
   const runLiveHealthProbe = async () => {
     setIsPinging(true);
@@ -706,30 +727,31 @@ export default function DocsPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0b0d14] text-[#eef0f5]">
+    <div className="min-h-screen flex flex-col bg-[#0b0d14] text-[#eef0f5] overflow-x-clip">
       {/* Docs Top Header */}
-      <header className="sticky top-0 z-40 bg-[#0b0d14]/95 backdrop-blur-md border-b border-white/[0.08]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link to="/dashboard" className="focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg">
+      <header className="sticky top-0 z-40 bg-[#0b0d14]/95 backdrop-blur-md border-b border-white/[0.08] pt-[env(safe-area-inset-top)]">
+        <div className="max-w-6xl mx-auto pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link
+              to="/dashboard"
+              onClick={() => setMobileMenuOpen(false)}
+              className="focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg min-w-0 shrink-0"
+            >
               <BrandMark suffix="/docs" />
             </Link>
-            <div className="hidden sm:flex items-center gap-1.5 text-[#7a8296] text-xs font-mono">
+            <div className="hidden lg:flex items-center gap-1.5 text-[#7a8296] text-xs font-mono shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" />
               <span>v1.2</span>
             </div>
           </div>
 
+          {/* Desktop Section Tabs (unchanged on md+ viewports) */}
           <div
-            className="flex items-center seg-track text-xs font-mono"
+            className="hidden md:flex items-center seg-track text-xs font-mono shrink-0"
             role="tablist"
+            aria-label="Documentation sections"
           >
-            {[
-              { id: 'pitch', label: 'Pitch deck', short: 'Deck', icon: Presentation },
-              { id: 'technical', label: 'Technical spec', short: 'Tech', icon: Terminal },
-              { id: 'telemetry', label: 'Live status', short: 'Status', icon: Activity },
-              { id: 'team', label: 'Team', short: 'Team', icon: Users },
-            ].map((tab) => {
+            {DOCS_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
@@ -738,29 +760,101 @@ export default function DocsPage() {
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3 h-7 font-medium seg-tab ${
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`flex items-center gap-1.5 md:px-2.5 lg:px-3 h-7 font-medium seg-tab whitespace-nowrap ${
                     active ? 'seg-tab-active' : ''
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-                  <span className="hidden sm:inline">{tab.label}</span>
-                  <span className="sm:hidden">{tab.short}</span>
+                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center gap-2">
-            <Link to="/dashboard" className="btn-secondary text-xs h-8 px-3">
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to="/dashboard"
+              className="hidden md:inline-flex btn-secondary text-xs h-8 px-3 whitespace-nowrap"
+            >
               Enter app <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
             </Link>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="docs-mobile-menu"
+              aria-label={mobileMenuOpen ? 'Close documentation menu' : 'Open documentation menu'}
+              className="md:hidden inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#11141c] border border-white/[0.1] text-xs font-medium text-[#eef0f5] hover:bg-[#1a1e28] focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors shrink-0"
+            >
+              <ActiveTabIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <span className="font-mono">{activeTabMeta.short}</span>
+              {mobileMenuOpen ? (
+                <X className="w-4 h-4 text-[#a3a9b8] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                <Menu className="w-4 h-4 text-[#a3a9b8] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
+
+        {/* Mobile / PWA Collapsible Navigation Panel (renders in flow inside sticky header) */}
+        {mobileMenuOpen && (
+          <nav
+            id="docs-mobile-menu"
+            aria-label="Mobile documentation navigation"
+            className="md:hidden border-t border-white/[0.08] bg-[#0b0d14]/95 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-3.5rem)] overflow-y-auto"
+          >
+            <div className="max-w-6xl mx-auto space-y-2">
+              <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Documentation sections">
+                {DOCS_TABS.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleSelectTab(tab.id)}
+                      className={`flex items-center gap-2 h-10 px-3 rounded-lg border text-xs font-medium text-left transition-colors ${
+                        active
+                          ? 'bg-[#1a1e28] border-blue-500/40 text-[#eef0f5]'
+                          : 'bg-[#11141c] border-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/[0.16]'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${active ? 'text-blue-400' : 'text-[#7a8296]'}`}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#7a8296]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" />
+                  <span>Milestone AI · v1.2</span>
+                </div>
+                <Link
+                  to="/dashboard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="btn-secondary text-xs h-9 px-3.5 whitespace-nowrap"
+                >
+                  Enter app <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+                </Link>
+              </div>
+            </div>
+          </nav>
+        )}
       </header>
 
       {/* Main */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 min-w-0">
         {/* VIEW 1: PITCH DECK */}
         {activeTab === 'pitch' && (
           <div className="space-y-6">
@@ -826,17 +920,17 @@ export default function DocsPage() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="p-6 sm:p-10 rounded-2xl bg-[#11141c] border border-white/[0.1] min-h-[400px] flex flex-col justify-between"
+              className="p-4 sm:p-10 rounded-2xl bg-[#11141c] border border-white/[0.1] min-h-[380px] sm:min-h-[400px] min-w-0 max-w-full flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-start justify-between gap-4 mb-5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 mb-5">
                   <span className="px-2.5 py-1 rounded-md bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-mono">
                     {currentSlide.tag}
                   </span>
 
                   {currentSlide.stat && (
-                    <div className="text-right">
-                      <span className="text-3xl font-medium text-[#eef0f5] font-mono tnum">
+                    <div className="sm:text-right min-w-0">
+                      <span className="text-2xl sm:text-3xl font-medium text-[#eef0f5] font-mono tnum">
                         {currentSlide.stat}
                       </span>
                       <p className="text-xs text-[#7a8296]">{currentSlide.statLabel}</p>
@@ -844,17 +938,17 @@ export default function DocsPage() {
                   )}
                 </div>
 
-                <h2 className="text-2xl sm:text-3xl font-medium tracking-tight text-[#eef0f5] mb-2">
+                <h2 className="text-xl sm:text-3xl font-medium tracking-tight text-[#eef0f5] mb-2">
                   {currentSlide.title}
                 </h2>
                 <p className="text-sm sm:text-base text-[#7a8296] mb-6">
                   {currentSlide.subtitle}
                 </p>
 
-                <div className="text-sm text-[#a3a9b8]">{currentSlide.content}</div>
+                <div className="text-sm text-[#a3a9b8] min-w-0">{currentSlide.content}</div>
               </div>
 
-              <div className="pt-6 mt-6 border-t border-white/[0.08] flex items-center justify-between text-xs text-[#7a8296] font-mono">
+              <div className="pt-6 mt-6 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7a8296] font-mono">
                 <span>Milestone AI · Architecture pitch deck</span>
                 <span>Use arrow keys to navigate</span>
               </div>
@@ -885,8 +979,8 @@ export default function DocsPage() {
 
         {/* VIEW 2: TECHNICAL DOCUMENTATION */}
         {activeTab === 'technical' && (
-          <div className="space-y-8">
-            <div className="card p-6 sm:p-8 space-y-4">
+          <div className="space-y-8 min-w-0 max-w-full">
+            <div className="card p-4 sm:p-8 space-y-4 min-w-0 max-w-full">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-[#a3a9b8] flex items-center justify-center shrink-0">
                   <Layers className="w-4 h-4" strokeWidth={1.5} />
@@ -903,7 +997,7 @@ export default function DocsPage() {
                 with streaming Server-Sent Events (SSE).
               </p>
 
-              <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] text-xs font-mono overflow-x-auto text-[#a3a9b8]">
+              <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] text-xs font-mono overflow-x-auto max-w-full min-w-0 text-[#a3a9b8]">
                 <div className="flex flex-col md:flex-row items-center justify-between gap-3 text-center">
                   <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto">
                     <span className="text-blue-400 font-medium block">React 19 + Vite</span>
@@ -958,16 +1052,16 @@ export default function DocsPage() {
 
               <div className="space-y-4">
                 {TECH_ENDPOINTS.map((endpoint) => (
-                  <div key={endpoint.slug} className="card p-5 sm:p-6 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-mono text-xs">
+                  <div key={endpoint.slug} className="card p-4 sm:p-6 space-y-4 min-w-0 max-w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-mono text-xs shrink-0">
                           {endpoint.method}
                         </span>
-                        <code className="text-xs sm:text-sm font-medium text-[#eef0f5]">{endpoint.path}</code>
+                        <code className="text-xs sm:text-sm font-medium text-[#eef0f5] break-all">{endpoint.path}</code>
                       </div>
-                      <div className="flex items-center gap-2 text-xs font-mono">
-                        <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8]">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono max-w-full">
+                        <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8] break-words max-w-full">
                           Model: {endpoint.model}
                         </span>
                         <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8]">
@@ -978,7 +1072,7 @@ export default function DocsPage() {
 
                     <p className="text-xs text-[#a3a9b8] leading-relaxed">{endpoint.description}</p>
 
-                    <div className="space-y-2">
+                    <div className="space-y-2 min-w-0">
                       <div className="flex items-center justify-between text-xs text-[#7a8296]">
                         <span>cURL execution</span>
                         <button
@@ -999,16 +1093,16 @@ export default function DocsPage() {
                           )}
                         </button>
                       </div>
-                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-x-auto whitespace-pre-wrap break-words">
+                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-x-auto whitespace-pre-wrap break-all sm:break-words max-w-full">
                         {endpoint.curl}
                       </pre>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <span className="text-xs font-mono text-[#7a8296] block">
                         Response schema ({endpoint.responseMime})
                       </span>
-                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-x-auto max-h-48 whitespace-pre-wrap break-words">
+                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-x-auto max-h-48 whitespace-pre-wrap break-words max-w-full">
                         {typeof endpoint.response === 'string'
                           ? endpoint.response
                           : JSON.stringify(endpoint.response, null, 2)}
@@ -1019,7 +1113,7 @@ export default function DocsPage() {
               </div>
             </div>
 
-            <div className="card p-6 space-y-4">
+            <div className="card p-4 sm:p-6 space-y-4 min-w-0 max-w-full">
               <h3 className="text-base font-medium text-[#eef0f5] flex items-center gap-2">
                 <Database className="w-4 h-4 text-[#7a8296]" strokeWidth={1.5} />
                 PostgreSQL schema &amp; Row-Level Security
@@ -1098,8 +1192,8 @@ export default function DocsPage() {
 
         {/* VIEW 3: LIVE TELEMETRY */}
         {activeTab === 'telemetry' && (
-          <div className="space-y-6">
-            <div className="card p-6 sm:p-8 space-y-6">
+          <div className="space-y-6 min-w-0 max-w-full">
+            <div className="card p-4 sm:p-8 space-y-6 min-w-0 max-w-full">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-[#4cc38a] flex items-center justify-center">
@@ -1185,7 +1279,7 @@ export default function DocsPage() {
                     </span>
                     <span className="text-[#7a8296] font-mono">{probeResult.timestamp}</span>
                   </div>
-                  <pre className="p-3 rounded-lg bg-[#07080d] font-mono text-xs text-[#a3a9b8] overflow-x-auto">
+                  <pre className="p-3 rounded-lg bg-[#07080d] font-mono text-xs text-[#a3a9b8] overflow-x-auto whitespace-pre-wrap break-words max-w-full">
                     {JSON.stringify(probeResult.data || probeResult.error, null, 2)}
                   </pre>
                 </div>
@@ -1196,7 +1290,7 @@ export default function DocsPage() {
 
         {/* VIEW 4: TEAM */}
         {activeTab === 'team' && (
-          <div className="card p-6 sm:p-8 space-y-6">
+          <div className="card p-4 sm:p-8 space-y-6 min-w-0 max-w-full">
             <div>
               <h2 className="text-lg font-medium text-[#eef0f5]">Builders &amp; partners</h2>
               <p className="text-xs text-[#7a8296]">Engineering structured technical education</p>
