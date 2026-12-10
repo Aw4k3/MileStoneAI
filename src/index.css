@@ -79,6 +79,8 @@ html.light {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
+    overflow-x: clip;
+    max-width: 100%;
   }
 
   body {
@@ -89,6 +91,7 @@ html.light {
     letter-spacing: 0;
     caret-color: #3b82f6;
     overflow-x: clip;
+    max-width: 100%;
     touch-action: manipulation;
   }
 

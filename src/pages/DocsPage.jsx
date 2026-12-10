@@ -39,6 +39,49 @@ const DOCS_TABS = [
   { id: 'team', label: 'Team', short: 'Team', icon: Users },
 ];
 
+const COMPARISON_ROWS = [
+  {
+    capability: 'Curriculum synthesis',
+    milestone: 'Instant (4–16+ weeks)',
+    chat: 'Unformatted text',
+    mooc: 'Pre-recorded static',
+    notion: 'Manual entry',
+    chatTone: 'text-amber-400',
+    moocTone: 'text-[#7a8296]',
+    notionTone: 'text-[#e5484d]',
+  },
+  {
+    capability: 'Context-aware mentor',
+    milestone: 'Roadmap state locked',
+    chat: 'Stateless',
+    mooc: 'Static forum',
+    notion: 'None',
+    chatTone: 'text-[#e5484d]',
+    moocTone: 'text-[#e5484d]',
+    notionTone: 'text-[#e5484d]',
+  },
+  {
+    capability: 'Actionable deliverables',
+    milestone: 'Checklist + XP',
+    chat: 'Plain list',
+    mooc: 'Passive video',
+    notion: 'Static boxes',
+    chatTone: 'text-amber-400',
+    moocTone: 'text-[#7a8296]',
+    notionTone: 'text-amber-400',
+  },
+  {
+    capability: 'Adaptive rescheduling',
+    milestone: 'AI rebalance',
+    chat: 'None',
+    mooc: 'Fixed cohorts',
+    notion: 'Manual edits',
+    chatTone: 'text-[#e5484d]',
+    moocTone: 'text-[#e5484d]',
+    notionTone: 'text-[#e5484d]',
+  },
+];
+
 const PITCH_SLIDES = [
   {
     id: 1,
@@ -270,48 +313,62 @@ const PITCH_SLIDES = [
     stat: '3x',
     statLabel: 'Higher milestone completion vs traditional MOOCs',
     content: (
-      <div className="overflow-x-auto max-w-full min-w-0">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="border-b border-white/[0.1] text-[#7a8296]">
-              <th className="py-2.5 px-3 font-medium">Capability</th>
-              <th className="py-2.5 px-3 text-blue-400 font-medium bg-blue-500/10 rounded-t-md">Milestone AI</th>
-              <th className="py-2.5 px-3 font-medium">ChatGPT / Claude</th>
-              <th className="py-2.5 px-3 font-medium">Coursera / Udemy</th>
-              <th className="py-2.5 px-3 font-medium">Notion templates</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-white/[0.06] text-[#a3a9b8]">
-            <tr>
-              <td className="py-2.5 px-3 font-medium text-[#eef0f5]">Curriculum synthesis</td>
-              <td className="py-2.5 px-3 font-medium text-[#4cc38a] bg-blue-500/5">Instant (4–16+ weeks)</td>
-              <td className="py-2.5 px-3 text-amber-400">Unformatted text</td>
-              <td className="py-2.5 px-3 text-[#7a8296]">Pre-recorded static</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">Manual entry</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-3 font-medium text-[#eef0f5]">Context-aware mentor</td>
-              <td className="py-2.5 px-3 font-medium text-[#4cc38a] bg-blue-500/5">Roadmap state locked</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">Stateless</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">Static forum</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">None</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-3 font-medium text-[#eef0f5]">Actionable deliverables</td>
-              <td className="py-2.5 px-3 font-medium text-[#4cc38a] bg-blue-500/5">Checklist + XP</td>
-              <td className="py-2.5 px-3 text-amber-400">Plain list</td>
-              <td className="py-2.5 px-3 text-[#7a8296]">Passive video</td>
-              <td className="py-2.5 px-3 text-amber-400">Static boxes</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-3 font-medium text-[#eef0f5]">Adaptive rescheduling</td>
-              <td className="py-2.5 px-3 font-medium text-[#4cc38a] bg-blue-500/5">AI rebalance</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">None</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">Fixed cohorts</td>
-              <td className="py-2.5 px-3 text-[#e5484d]">Manual edits</td>
-            </tr>
-          </tbody>
-        </table>
+      <div className="min-w-0 max-w-full">
+        {/* Stacked mobile cards (< 768px) prevent wide table scrolling */}
+        <div className="grid grid-cols-1 gap-2.5 md:hidden">
+          {COMPARISON_ROWS.map((row) => (
+            <div
+              key={row.capability}
+              className="p-3 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2 text-xs"
+            >
+              <div className="font-medium text-[#eef0f5]">{row.capability}</div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <div className="p-2 rounded bg-blue-500/10 border border-blue-500/20">
+                  <span className="text-blue-400 block font-mono">Milestone AI</span>
+                  <span className="font-medium text-[#4cc38a]">{row.milestone}</span>
+                </div>
+                <div className="p-2 rounded bg-[#11141c] border border-white/[0.06]">
+                  <span className="text-[#7a8296] block font-mono">ChatGPT / Claude</span>
+                  <span className={row.chatTone}>{row.chat}</span>
+                </div>
+                <div className="p-2 rounded bg-[#11141c] border border-white/[0.06]">
+                  <span className="text-[#7a8296] block font-mono">Coursera / Udemy</span>
+                  <span className={row.moocTone}>{row.mooc}</span>
+                </div>
+                <div className="p-2 rounded bg-[#11141c] border border-white/[0.06]">
+                  <span className="text-[#7a8296] block font-mono">Notion templates</span>
+                  <span className={row.notionTone}>{row.notion}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop comparison table (md+) */}
+        <div className="hidden md:block overflow-x-auto max-w-full min-w-0">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="border-b border-white/[0.1] text-[#7a8296]">
+                <th className="py-2.5 px-3 font-medium">Capability</th>
+                <th className="py-2.5 px-3 text-blue-400 font-medium bg-blue-500/10 rounded-t-md">Milestone AI</th>
+                <th className="py-2.5 px-3 font-medium">ChatGPT / Claude</th>
+                <th className="py-2.5 px-3 font-medium">Coursera / Udemy</th>
+                <th className="py-2.5 px-3 font-medium">Notion templates</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06] text-[#a3a9b8]">
+              {COMPARISON_ROWS.map((row) => (
+                <tr key={row.capability}>
+                  <td className="py-2.5 px-3 font-medium text-[#eef0f5]">{row.capability}</td>
+                  <td className="py-2.5 px-3 font-medium text-[#4cc38a] bg-blue-500/5">{row.milestone}</td>
+                  <td className={`py-2.5 px-3 ${row.chatTone}`}>{row.chat}</td>
+                  <td className={`py-2.5 px-3 ${row.moocTone}`}>{row.mooc}</td>
+                  <td className={`py-2.5 px-3 ${row.notionTone}`}>{row.notion}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     ),
   },
@@ -325,19 +382,19 @@ const PITCH_SLIDES = [
     content: (
       <div className="space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center font-mono">
-          <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
             <span className="text-base font-medium text-[#4cc38a]">Live</span>
             <p className="text-[11px] text-[#7a8296] mt-1 font-sans">milestonegen.vercel.app</p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
             <span className="text-base font-medium text-blue-400">Edge Fn</span>
             <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Deno + Gemini failover</p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
             <span className="text-base font-medium text-amber-400">Auth-first</span>
             <p className="text-[11px] text-[#7a8296] mt-1 font-sans">JWT + RLS + origin CORS</p>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
+          <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
             <span className="text-base font-medium text-[#eef0f5]">Graded</span>
             <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Quiz gates &amp; Web Push</p>
           </div>
@@ -766,7 +823,8 @@ export default function DocsPage() {
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  <span className="md:inline lg:hidden">{tab.short}</span>
+                  <span className="hidden lg:inline">{tab.label}</span>
                 </button>
               );
             })}
@@ -997,19 +1055,19 @@ export default function DocsPage() {
                 with streaming Server-Sent Events (SSE).
               </p>
 
-              <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] text-xs font-mono overflow-x-auto max-w-full min-w-0 text-[#a3a9b8]">
-                <div className="flex flex-col md:flex-row items-center justify-between gap-3 text-center">
-                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto">
+              <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] text-xs font-mono max-w-full min-w-0 text-[#a3a9b8]">
+                <div className="flex flex-col md:flex-row items-center justify-between gap-3 text-center min-w-0">
+                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto min-w-0 [overflow-wrap:anywhere]">
                     <span className="text-blue-400 font-medium block">React 19 + Vite</span>
                     <span className="text-[11px] text-[#7a8296]">Client (Vercel Edge)</span>
                   </div>
-                  <span className="text-[#7a8296]">── HTTPS / SSE ──►</span>
-                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto">
+                  <span className="text-[#7a8296] shrink-0">── HTTPS / SSE ──►</span>
+                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto min-w-0 [overflow-wrap:anywhere]">
                     <span className="text-[#4cc38a] font-medium block">Supabase Edge Functions</span>
                     <span className="text-[11px] text-[#7a8296]">Deno Runtime (pgoeqctzvbzwhafcrcvq)</span>
                   </div>
-                  <span className="text-[#7a8296]">── Secret API Key ──►</span>
-                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto">
+                  <span className="text-[#7a8296] shrink-0">── Secret API Key ──►</span>
+                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto min-w-0 [overflow-wrap:anywhere]">
                     <span className="text-amber-400 font-medium block">Google Gemini Engine</span>
                     <span className="text-[11px] text-[#7a8296]">Auto-fallback routing</span>
                   </div>
@@ -1093,7 +1151,7 @@ export default function DocsPage() {
                           )}
                         </button>
                       </div>
-                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-x-auto whitespace-pre-wrap break-all sm:break-words max-w-full">
+                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full">
                         {endpoint.curl}
                       </pre>
                     </div>
@@ -1102,7 +1160,7 @@ export default function DocsPage() {
                       <span className="text-xs font-mono text-[#7a8296] block">
                         Response schema ({endpoint.responseMime})
                       </span>
-                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-x-auto max-h-48 whitespace-pre-wrap break-words max-w-full">
+                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-y-auto max-h-48 whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full">
                         {typeof endpoint.response === 'string'
                           ? endpoint.response
                           : JSON.stringify(endpoint.response, null, 2)}
@@ -1248,10 +1306,10 @@ export default function DocsPage() {
                         : 'bg-[#e5484d]'
                       : 'bg-blue-400';
                   return (
-                    <div key={svc.name} className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
+                    <div key={svc.name} className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs text-[#7a8296] font-mono">{svc.name}</span>
-                        <span className={`w-2 h-2 rounded-full ${dotClass}`} />
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
                       </div>
                       <span className="text-base font-medium text-[#eef0f5]">{svc.state}</span>
                       <p className="text-xs text-[#7a8296] mt-0.5 font-mono">{svc.sub}</p>
@@ -1279,7 +1337,7 @@ export default function DocsPage() {
                     </span>
                     <span className="text-[#7a8296] font-mono">{probeResult.timestamp}</span>
                   </div>
-                  <pre className="p-3 rounded-lg bg-[#07080d] font-mono text-xs text-[#a3a9b8] overflow-x-auto whitespace-pre-wrap break-words max-w-full">
+                  <pre className="p-3 rounded-lg bg-[#07080d] font-mono text-xs text-[#a3a9b8] whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full">
                     {JSON.stringify(probeResult.data || probeResult.error, null, 2)}
                   </pre>
                 </div>
