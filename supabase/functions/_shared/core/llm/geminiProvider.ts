@@ -3,9 +3,12 @@
 
 import { AppError } from '../errors.ts';
 import type { StructuredLogger } from '../errors.ts';
-import { DefaultModelRouter, RETIRED_MODELS } from '../models.ts';
+import { DefaultModelRouter, RETIRED_MODELS, DEFAULT_EMBEDDING_MODEL } from '../models.ts';
+import { l2Normalize } from '../rag/reranker.ts';
 import { buildEstimatedUsage, parseGeminiUsageMetadata } from '../tokenEstimator.ts';
 import type {
+  EmbeddingRequest,
+  EmbeddingResponse,
   LLMGenerateRequest,
   LLMGenerateResponse,
   LLMProvider,
@@ -369,5 +372,101 @@ export class GeminiProvider implements LLMProvider {
     } finally {
       request.signal?.removeEventListener('abort', onAbortStream);
     }
+  }
+
+  async embed(request: EmbeddingRequest): Promise<EmbeddingResponse> {
+    const batch = await this.embedBatch([request]);
+    return batch[0];
+  }
+
+  async embedBatch(requests: EmbeddingRequest[]): Promise<EmbeddingResponse[]> {
+    this.assertConfigured();
+    if (!Array.isArray(requests) || requests.length === 0) return [];
+
+    const first = requests[0];
+    const requestedModel = String(first.model || DEFAULT_EMBEDDING_MODEL).replace(/^models\//, '').trim();
+    const modelId = RETIRED_MODELS.has(requestedModel) ? DEFAULT_EMBEDDING_MODEL : requestedModel;
+    const dims = Math.max(128, Math.min(3072, first.outputDimensionality ?? 768));
+
+    const results: EmbeddingResponse[] = [];
+    const BATCH_LIMIT = 50;
+
+    for (let i = 0; i < requests.length; i += BATCH_LIMIT) {
+      const slice = requests.slice(i, i + BATCH_LIMIT);
+      const isSingle = slice.length === 1;
+      const endpoint = isSingle ? 'embedContent' : 'batchEmbedContents';
+      const url = `${GEMINI_API_BASE}/${modelId}:${endpoint}?key=${encodeURIComponent(this.apiKey)}`;
+
+      const payload = isSingle
+        ? {
+            model: `models/${modelId}`,
+            taskType: slice[0].taskType || 'RETRIEVAL_DOCUMENT',
+            outputDimensionality: dims,
+            content: { parts: [{ text: String(slice[0].text || '') }] },
+          }
+        : {
+            requests: slice.map((req) => ({
+              model: `models/${modelId}`,
+              taskType: req.taskType || 'RETRIEVAL_DOCUMENT',
+              outputDimensionality: dims,
+              content: { parts: [{ text: String(req.text || '') }] },
+            })),
+          };
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await this.fetchFn(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new AppError({
+            code: res.status === 429 ? 'RATE_LIMITED' : 'PROVIDER_ERROR',
+            status: res.status === 429 ? 429 : 502,
+            message: `Embedding HTTP ${res.status}: ${errText.slice(0, 160)}`,
+            retryable: res.status === 429 || res.status >= 500,
+          });
+        }
+
+        const data = await res.json();
+        const rawList = isSingle
+          ? [data?.embedding]
+          : Array.isArray(data?.embeddings)
+          ? data.embeddings
+          : [];
+
+        if (rawList.length !== slice.length) {
+          throw new AppError({
+            code: 'PROVIDER_ERROR',
+            message: `Embedding response count mismatch (${rawList.length} vs ${slice.length}).`,
+          });
+        }
+
+        for (const emb of rawList) {
+          const rawValues = Array.isArray(emb?.values) ? emb.values.map(Number) : [];
+          if (rawValues.length === 0) {
+            throw new AppError({
+              code: 'PROVIDER_ERROR',
+              message: 'Embedding API returned an empty vector.',
+            });
+          }
+          const normalized = l2Normalize(rawValues);
+          results.push({
+            values: normalized,
+            modelUsed: modelId,
+            dimensions: normalized.length,
+          });
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return results;
   }
 }

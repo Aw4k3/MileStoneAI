@@ -2,13 +2,41 @@
 // Deterministic offline mock LLMProvider for automated tests and local regression harnesses.
 
 import { AppError } from '../errors.ts';
+import { DEFAULT_EMBEDDING_MODEL } from '../models.ts';
+import { l2Normalize } from '../rag/reranker.ts';
 import { buildEstimatedUsage } from '../tokenEstimator.ts';
 import type {
+  EmbeddingRequest,
+  EmbeddingResponse,
   LLMGenerateRequest,
   LLMGenerateResponse,
   LLMProvider,
   LLMStreamChunk,
 } from '../types.ts';
+
+function buildDeterministicVector(text: string, dims = 768): number[] {
+  const vec = Array.from({ length: dims }, () => 0);
+  const words = String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+
+  for (const word of words) {
+    let h = 2166136261;
+    for (let i = 0; i < word.length; i += 1) {
+      h ^= word.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const bucket = (h >>> 0) % dims;
+    vec[bucket] += 1;
+    // Also set a secondary trigrams bucket so vocabulary overlap matches reliably
+    const bucket2 = ((h >>> 7) ^ word.length) % dims;
+    vec[bucket2] += 0.5;
+  }
+
+  return l2Normalize(vec);
+}
 
 export type MockHandler = (
   request: LLMGenerateRequest
@@ -79,5 +107,19 @@ export class MockLLMProvider implements LLMProvider {
       modelUsed: res.modelUsed,
       usage: res.usage,
     };
+  }
+
+  async embed(request: EmbeddingRequest): Promise<EmbeddingResponse> {
+    const dims = request.outputDimensionality ?? 768;
+    const values = buildDeterministicVector(request.text, dims);
+    return {
+      values,
+      modelUsed: request.model || DEFAULT_EMBEDDING_MODEL,
+      dimensions: values.length,
+    };
+  }
+
+  async embedBatch(requests: EmbeddingRequest[]): Promise<EmbeddingResponse[]> {
+    return Promise.all(requests.map((r) => this.embed(r)));
   }
 }

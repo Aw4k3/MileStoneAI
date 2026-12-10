@@ -82,3 +82,21 @@ All decisions below strictly satisfy the **100% Free and Open-Source Infrastruct
 - **Context:** Early migration `20261120000001_grant_permissions.sql` enabled permissive default privileges on schema `public`.
 - **Decision:** Explicitly run `REVOKE ALL ON ... FROM anon, PUBLIC` on `token_usage_logs` and `conversation_memory`, granting only `SELECT, DELETE` (plus `INSERT, UPDATE` on `conversation_memory`) to `authenticated` under `auth.uid() = user_id` RLS and full write access to `service_role`.
 - **Consequences:** Anonymous clients cannot access token telemetry or conversation memory tables; Phase 8 will audit legacy tables identically.
+
+---
+
+## ADR-010: Supabase Postgres `pgvector` (768-dim Matryoshka `gemini-embedding-001`) + GIN `tsvector` Hybrid RRF
+
+- **Status:** Accepted (Phase 3)
+- **Context:** Dedicated vector databases (Pinecone, Weaviate, Qdrant Cloud) introduce external free-tier limits/expirations or paid tiers, while legacy `text-embedding-004` returns HTTP 404.
+- **Decision:** Use Supabase Postgres 17's built-in `pgvector` HNSW index on L2-normalized `vector(768)` embeddings from Google AI Studio's free-tier `gemini-embedding-001` (`batchEmbedContents` up to 50 chunks/call) paired with a generated `tsvector` GIN index inside `public.hybrid_search_chunks()` Reciprocal Rank Fusion, plus graceful lexical-only fallback when embeddings are rate-limited.
+- **Consequences:** Single free-tier ACID database enforces strict RLS tenant isolation across both vectors and lexical FTS with zero external infrastructure.
+
+---
+
+## ADR-011: Adaptive Query Routing, MMR Reranking & Insufficient-Evidence Citation Guard
+
+- **Status:** Accepted (Phase 3)
+- **Context:** Blindly running semantic search on greetings wastes quota, adjacent overlapping chunks crowd context windows, and low-confidence retrieval induces citation hallucinations.
+- **Decision:** Classify queries (`conversational -> direct`, exact error/symbol patterns -> `lexical`, conceptual questions -> `dense_vector`, relational questions -> `hybrid + graphHint`, short/ambiguous -> expanded multi-query `hybrid`), rerank with Maximal Marginal Relevance (`lambda = 0.76`), trigger fallback expansion on low confidence, wrap chunks in `<retrieved_context untrusted_data="true">`, and instruct the model never to invent citations when `insufficientEvidence = true`.
+- **Consequences:** Retrieval adapts per query without manual knobs while preserving prompt-injection resistance and citation integrity.

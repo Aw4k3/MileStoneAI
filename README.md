@@ -45,11 +45,15 @@
 - **Full Token Telemetry**: Tracks provider-reported `usageMetadata` (input, output, cached, thoughts) alongside fallback tokenizer estimates in Postgres `token_usage_logs`.
 - **Baseline Benchmarks**: Built-in reproducible baseline-vs-optimized benchmark suite measuring token savings alongside 100% critical constraint retention.
 
-### 5. Blueprint & Course Management
+### 5. Adaptive Hybrid RAG Knowledge Base (`/knowledge`)
+- **Multi-Strategy Ingestion**: Ingest Markdown, code, plain text, JSON, or CSV with SHA-256 deduplication, version increments, and 4 chunking strategies (`structure_aware`, `semantic`, `recursive`, `fixed_overlap`).
+- **Hybrid Retrieval & Grounding**: Uses Google AI Studio `gemini-embedding-001` (`768`-dim Matryoshka vectors in Postgres `pgvector`) fused with `tsvector` GIN full-text search via RRF, MMR reranking, confidence-aware fallback, and cited `[1]` mentor answers.
+
+### 6. Blueprint & Course Management
 - **Dashboard Overview**: View all active courses, completed achievements, and XP statistics at a glance.
 - **Safe Deletion Flow**: Dedicated delete action with confirmation modals for courses and blueprints to prevent accidental data loss.
 
-### 6. UI/UX & Theme Customization
+### 7. UI/UX & Theme Customization
 - **Dark & Light Mode**: Instant toggle with theme persistence in `localStorage` and zero flash-of-unauthenticated-theme (FOUC).
 - **Web Interface Guidelines & Impeccable Craft**: Adheres to modern ergonomic web guidelines, smooth micro-interactions, accessible contrast ratios, and responsive layouts across mobile, tablet, and desktop.
 - **PWA Support**: Full offline caching and installable home screen experience.
@@ -115,7 +119,7 @@ VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 
 ### 4. Database Setup
 1. In your [Supabase Dashboard](https://supabase.com), open the **SQL Editor**.
-2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211000000_token_optimization.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, and `conversation_memory` under Row Level Security (RLS).
+2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211010000_adaptive_rag.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, and `hybrid_search_chunks()` under Row Level Security (RLS).
 
 ### 5. Supabase Edge Functions (Optional for local dev, recommended for production)
 Deploy the Deno edge functions to your Supabase project:
@@ -125,6 +129,7 @@ npx supabase functions deploy chat-mentor
 npx supabase functions deploy estimate-duration
 npx supabase functions deploy gemini-proxy
 npx supabase functions deploy token-analytics
+npx supabase functions deploy knowledge-base
 npx supabase secrets set GEMINI_API_KEY=your-gemini-api-key
 ```
 

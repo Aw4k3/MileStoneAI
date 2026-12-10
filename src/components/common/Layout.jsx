@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   PlusCircle,
+  BookOpen,
   BarChart3,
   Settings,
   LogOut,
@@ -27,11 +28,12 @@ export default function Layout({ children }) {
   };
 
   const navLinks = [
-    { label: 'Overview', path: '/dashboard', icon: LayoutDashboard },
-    { label: 'New blueprint', path: user ? '/wizard' : '/auth', icon: PlusCircle },
-    { label: 'Analytics', path: user ? '/analytics' : '/auth', icon: BarChart3 },
-    { label: 'Docs', path: '/docs', icon: FileCode2 },
-    { label: 'Settings', path: '/settings', icon: Settings },
+    { label: 'Overview', mobileLabel: 'Overview', path: '/dashboard', icon: LayoutDashboard },
+    { label: 'New blueprint', mobileLabel: 'New', path: user ? '/wizard' : '/auth', icon: PlusCircle },
+    { label: 'Knowledge', mobileLabel: 'KB', path: user ? '/knowledge' : '/auth', icon: BookOpen },
+    { label: 'Analytics', mobileLabel: 'Tokens', path: user ? '/analytics' : '/auth', icon: BarChart3 },
+    { label: 'Docs', mobileLabel: 'Docs', path: '/docs', icon: FileCode2 },
+    { label: 'Settings', mobileLabel: 'Settings', path: '/settings', icon: Settings },
   ];
 
   return (
@@ -155,8 +157,8 @@ export default function Layout({ children }) {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                <span className="text-[10px] font-medium truncate max-w-[68px]">
-                  {link.label === 'New blueprint' ? 'Create' : link.label}
+                <span className="text-[10px] font-medium truncate max-w-[60px]">
+                  {link.mobileLabel || link.label}
                 </span>
               </Link>
             );

@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { MOCK_SETTINGS } from '../lib/mockData';
 import { clearLocalTelemetry } from '../lib/tokenTelemetry';
+import { clearLocalKnowledgeBase } from './useKnowledgeBase';
 
 const DEFAULT_NOTIFICATION_PREFS = {
   milestone_completed: true,
@@ -92,6 +93,8 @@ export function useSettings() {
     const ops = await Promise.all([
       supabase.from('chat_messages').delete().eq('user_id', user.id),
       supabase.from('conversation_memory').delete().eq('user_id', user.id),
+      supabase.from('knowledge_documents').delete().eq('user_id', user.id),
+      supabase.from('retrieval_events').delete().eq('user_id', user.id),
       supabase.from('token_usage_logs').delete().eq('user_id', user.id),
       supabase.from('roadmaps').delete().eq('user_id', user.id),
       supabase.from('push_subscriptions').delete().eq('user_id', user.id),
@@ -130,6 +133,7 @@ export function useSettings() {
     }
 
     clearLocalTelemetry();
+    clearLocalKnowledgeBase(user.id);
     setSettings(FALLBACK_SETTINGS);
   };
 

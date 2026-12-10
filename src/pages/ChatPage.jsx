@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Trash2,
   AlertCircle,
+  BookOpen,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
 import Spinner from '../components/common/Spinner';
@@ -77,6 +78,8 @@ export default function ChatPage() {
     };
   }, [roadmap, milestones, activeMilestone]);
 
+  const [useKnowledgeBase, setUseKnowledgeBase] = useState(true);
+
   const {
     messages,
     isTyping,
@@ -89,6 +92,7 @@ export default function ChatPage() {
   } = useChat(id, roadmapContext, {
     routingMode: settings?.routing_mode,
     optimizationEnabled: settings?.token_optimization_enabled,
+    useKnowledgeBase,
   });
 
   const [inputText, setInputText] = useState('');
@@ -270,6 +274,21 @@ export default function ChatPage() {
               })}
             </div>
 
+            <button
+              type="button"
+              onClick={() => setUseKnowledgeBase((v) => !v)}
+              aria-pressed={useKnowledgeBase}
+              title={useKnowledgeBase ? 'Knowledge-base RAG grounding enabled' : 'Knowledge-base RAG grounding disabled'}
+              className={`h-8 px-2.5 rounded-lg border text-xs font-mono flex items-center gap-1.5 transition-colors ${
+                useKnowledgeBase
+                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-400'
+                  : 'bg-[#0b0d14] border-white/[0.08] text-[#7a8296] hover:text-[#eef0f5]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden md:inline">KB {useKnowledgeBase ? 'On' : 'Off'}</span>
+            </button>
+
             {messages.length > 0 && (
               <button
                 type="button"
@@ -326,9 +345,45 @@ export default function ChatPage() {
                   {isUser ? (
                     <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                   ) : (
-                    <div className="mentor-markdown max-w-none text-[#a3a9b8]">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
-                    </div>
+                    <>
+                      <div className="mentor-markdown max-w-none text-[#a3a9b8]">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                      </div>
+
+                      {msg.telemetry?.retrieval && (
+                        <div className="mt-2.5 pt-2 border-t border-white/[0.06] space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-[#7a8296]">
+                            <span className="px-1.5 py-0.5 rounded bg-blue-500/10 border border-blue-500/20 text-blue-400">
+                              RAG: {msg.telemetry.retrieval.strategyUsed}
+                            </span>
+                            <span className="tnum">
+                              {Math.round((msg.telemetry.retrieval.confidence || 0) * 100)}% conf
+                            </span>
+                            {msg.telemetry.retrieval.fallbackTriggered && (
+                              <span className="text-amber-300">· query expanded</span>
+                            )}
+                            {msg.telemetry.retrieval.insufficientEvidence && (
+                              <span className="text-amber-300">· insufficient KB match</span>
+                            )}
+                          </div>
+                          {Array.isArray(msg.telemetry.retrieval.citations) &&
+                            msg.telemetry.retrieval.citations.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {msg.telemetry.retrieval.citations.map((cit) => (
+                                  <Link
+                                    key={cit.chunkId}
+                                    to="/knowledge"
+                                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#11141c] border border-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-blue-500/30 transition-colors"
+                                  >
+                                    [{cit.index}] {cit.documentTitle}
+                                    {cit.sectionTitle ? ` § ${cit.sectionTitle}` : ''}
+                                  </Link>
+                                ))}
+                              </div>
+                            )}
+                        </div>
+                      )}
+                    </>
                   )}
 
                   <div className="flex items-center justify-between gap-3 mt-2 pt-1.5 border-t border-white/[0.06] text-[11px] text-[#7a8296] font-mono">

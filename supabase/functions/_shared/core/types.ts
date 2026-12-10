@@ -110,6 +110,7 @@ export interface LLMProvider {
   generate(request: LLMGenerateRequest): Promise<LLMGenerateResponse>;
   generateStream?(request: LLMGenerateRequest): AsyncIterable<LLMStreamChunk>;
   embed?(request: EmbeddingRequest): Promise<EmbeddingResponse>;
+  embedBatch?(requests: EmbeddingRequest[]): Promise<EmbeddingResponse[]>;
 }
 
 export interface ModelSelectionContext {
@@ -196,7 +197,27 @@ export interface ToolExecutor {
 
 export type ChunkingStrategy = 'recursive' | 'structure_aware' | 'semantic' | 'fixed_overlap';
 
+export type ChunkingMode = 'auto' | ChunkingStrategy;
+
 export type RetrievalStrategy = 'lexical' | 'dense_vector' | 'hybrid' | 'graph' | 'direct';
+
+export type QueryIntent =
+  | 'conversational'
+  | 'exact_factual'
+  | 'conceptual'
+  | 'relational'
+  | 'ambiguous'
+  | 'general_kb';
+
+export type DocumentSourceType =
+  | 'markdown'
+  | 'text'
+  | 'code'
+  | 'json'
+  | 'csv'
+  | 'url'
+  | 'roadmap_note'
+  | 'upload';
 
 export interface RetrievalQuery {
   userId: string;
@@ -205,6 +226,7 @@ export interface RetrievalQuery {
   roadmapId?: string;
   strategyHint?: RetrievalStrategy;
   filters?: Record<string, string | boolean>;
+  minConfidence?: number;
 }
 
 export interface RetrievedChunk {
@@ -214,14 +236,37 @@ export interface RetrievedChunk {
   content: string;
   score: number;
   strategy: RetrievalStrategy;
+  lexicalScore?: number;
+  vectorScore?: number;
+  sectionTitle?: string;
+  pageNumber?: number | null;
+  chunkIndex?: number;
+  parentChunkIndex?: number | null;
+  contentType?: string;
   metadata: Record<string, unknown>;
+}
+
+export interface CitationReference {
+  index: number;
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  sectionTitle?: string;
+  pageNumber?: number | null;
+  score: number;
 }
 
 export interface RetrievalResult {
   strategyUsed: RetrievalStrategy;
+  queryIntent?: QueryIntent;
   chunks: RetrievedChunk[];
+  citations?: CitationReference[];
   confidence: number;
   insufficientEvidence: boolean;
+  fallbackTriggered?: boolean;
+  expandedQueries?: string[];
+  clarificationHint?: string;
+  graphHint?: boolean;
   latencyMs: number;
 }
 

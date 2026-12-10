@@ -137,6 +137,9 @@ export function buildMentorPromptPair(
     complexity?: 'simple' | 'standard' | 'complex';
     memorySummary?: string;
     preservedFacts?: string[];
+    retrievedContextBlock?: string;
+    insufficientEvidence?: boolean;
+    clarificationHint?: string;
   } = {}
 ): {
   optimizedSystemInstruction: string;
@@ -204,6 +207,18 @@ export function buildMentorPromptPair(
   }
   if (effectiveFacts.length > 0) {
     dynamicLines.push(`CONSTRAINTS_&_FACTS: ${effectiveFacts.slice(0, 6).join(' ; ')}`);
+  }
+  if (options.retrievedContextBlock) {
+    dynamicLines.push(
+      'GROUNDING_RULE: Prefer facts from <retrieved_context> and cite matching bracket numbers [1], [2]. Never fabricate citations.'
+    );
+    dynamicLines.push(options.retrievedContextBlock);
+  } else if (options.insufficientEvidence) {
+    dynamicLines.push(
+      `KB_NOTICE: Knowledge base lacked strong matching excerpts${
+        options.clarificationHint ? ` (${options.clarificationHint})` : ''
+      }. Answer from general curriculum guidance if applicable, and explicitly state if uploaded doc info is missing without inventing citations.`
+    );
   }
 
   const stablePrefix = STABLE_MENTOR_PREFIX;

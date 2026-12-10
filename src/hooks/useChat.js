@@ -283,6 +283,7 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
             roadmapId,
             routingMode: aiOptions?.routingMode || 'auto',
             optimizationEnabled: aiOptions?.optimizationEnabled !== false,
+            useKnowledgeBase: aiOptions?.useKnowledgeBase !== false,
             roadmapContext: ctx,
             persona,
             chatHistory: historySlice,
@@ -332,6 +333,7 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
                   modelUsed: parsed.model_used || null,
                   usage: parsed.usage,
                   optimization: parsed.optimization || null,
+                  retrieval: parsed.retrieval || null,
                 };
                 recordLocalTelemetry({
                   action: 'mentor_chat',
@@ -393,6 +395,7 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
           roadmapId,
           routingMode: aiOptions?.routingMode || 'auto',
           optimizationEnabled: aiOptions?.optimizationEnabled !== false,
+          useKnowledgeBase: aiOptions?.useKnowledgeBase !== false,
           messages: messagesWithUser.slice(-24),
           roadmap_title: ctx.title,
           goal_summary: ctx.goalSummary,
@@ -415,6 +418,7 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
             modelUsed: aiResponse.model_used || null,
             usage: aiResponse.usage,
             optimization: aiResponse.optimization || null,
+            retrieval: aiResponse.retrieval || null,
           };
         }
 

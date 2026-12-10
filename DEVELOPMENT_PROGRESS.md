@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 2 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 3 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -43,16 +43,30 @@ Updated: **Phase 2 Complete** (`100% Free & Open-Source Stack`)
   - Added `/analytics` (`TokenAnalyticsPage.jsx` + `useTokenAnalytics.js`), routing/optimization controls in `SettingsPage.jsx`, and unobtrusive per-message token telemetry badges in `ChatPage.jsx`.
 - **Verification:** `11` Vitest test files (`31` tests) passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors across `72` files, `vite build` passing cleanly.
 
+### Phase 3: Adaptive Hybrid RAG
+- **Database Schema (`supabase/migrations/20261211010000_adaptive_rag.sql`):**
+  - Enabled `pgvector` and added private Storage bucket `knowledge-files` + RLS policies.
+  - Added `public.knowledge_documents` (SHA-256 `content_hash` dedup, `version` increments, status tracking, metadata), `public.knowledge_chunks` (generated `tsvector` GIN index, `vector(768)` HNSW cosine index, `parent_chunk_index`, `section_title`, `page_number`, `content_type`), `public.retrieval_events`, and SQL RRF RPC `public.hybrid_search_chunks()` under strict least-privilege grants.
+- **Core RAG Modules (`supabase/functions/_shared/core/rag/`):**
+  - `ingestion.ts`: Format normalization (Markdown, code, JSON, CSV, plain text), Web Crypto `sha256Hex()`, and metadata extraction.
+  - `chunking.ts`: Configurable `fixed_overlap`, `recursive`, `structure_aware` (headings, fenced code preservation, page markers, parent-child links), and `semantic` (coherence shift) chunkers + `selectChunkingStrategy()`.
+  - `queryRouter.ts`: Intent classification (`conversational`, `exact_factual`, `conceptual`, `relational`, `ambiguous`, `general_kb`) routing across `direct`, `lexical`, `dense_vector`, `hybrid`, and `graphHint` expansion.
+  - `reranker.ts`: BM25-like lexical scoring, cosine similarity, MMR diversity reranking, `evaluateRetrievalQuality()`, insufficient-evidence checks, and untrusted citation assembly.
+- **Embeddings, Retriever Service & UI (`geminiProvider.ts`, `ragService.ts`, `knowledge-base/`, `src/`):**
+  - Implemented `GeminiProvider.embed()` and batched `embedBatch()` using active `gemini-embedding-001` (`outputDimensionality: 768`, L2-normalized) + `MockLLMProvider` vector testing.
+  - Built `AdaptiveRetriever` (hybrid RPC + in-memory fallback, confidence-aware query expansion fallback, `retrieval_events` telemetry), Edge Function `knowledge-base`, and grounded mentor integration in `aiWorkflows.ts`.
+  - Built `/knowledge` (`KnowledgeBasePage.jsx` + `useKnowledgeBase.js`) and retrieval/citation transparency badges in `ChatPage.jsx`.
+- **Verification:** `15` Vitest test files (`38` tests) passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly.
+
 ---
 
 ## In Progress
-- None (Phase 2 verification complete; ready to proceed to Phase 3).
+- None (Phase 3 verification complete; ready to proceed to Phase 4).
 
 ---
 
 ## Pending Roadmap
 
-- [ ] **Phase 3:** Adaptive Hybrid RAG (document ingestion + Storage bucket + SHA-256 versioning, 4 chunking strategies, `pgvector` 768-dim + `tsvector` RRF hybrid search, query routing, fallback & citations)
 - [ ] **Phase 4:** Graph-Enhanced Retrieval (entity & relationship extraction in Postgres, multi-hop graph traversal integration into retriever)
 - [ ] **Phase 5:** MCP Server (official `@modelcontextprotocol/sdk` Tools, Resources, Prompts over both stateless Streamable HTTP and local `stdio` CLI)
 - [ ] **Phase 6:** MCP Client & Controlled Agent Loop (server-side MCP registry + discovery, trust/confirmation gates, bounded iteration tool orchestration + UI traces)

@@ -15,13 +15,17 @@ import {
   buildMicroQuizPrompt,
   buildTitlePrompt,
 } from '../core/promptTemplates.ts';
+import { assembleGroundedContext } from '../core/rag/reranker.ts';
 import { estimateTextTokens } from '../core/tokenEstimator.ts';
 import type {
   CapabilityTask,
   ChatTurnMessage,
+  CitationReference,
   ContextMessageInput,
   LLMProvider,
   ModelRouter,
+  RetrievalStrategy,
+  Retriever,
   RoutingMode,
   TokenManager,
   TokenUsageBreakdown,
@@ -31,6 +35,7 @@ import {
   parsePlainObject,
   requireNonEmptyString,
 } from '../core/validation.ts';
+import { AdaptiveRetriever } from './ragService.ts';
 import {
   loadConversationMemory,
   recordTokenUsage,
@@ -39,18 +44,31 @@ import {
 } from './usageLedger.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type DbClientLike = { from: (table: string) => any };
+type DbClientLike = { from: (table: string) => any; rpc?: (fn: string, params?: any) => any; storage?: any };
 
 export interface WorkflowDeps {
   provider: LLMProvider;
   router?: ModelRouter;
   logger?: StructuredLogger;
   tokenManager?: TokenManager;
+  retriever?: Retriever;
   db?: DbClientLike | null;
   userId?: string;
   requestId?: string;
   routingMode?: RoutingMode;
   optimizationEnabled?: boolean;
+}
+
+export interface WorkflowRetrievalMeta {
+  strategyUsed: RetrievalStrategy;
+  queryIntent?: string;
+  confidence: number;
+  insufficientEvidence: boolean;
+  fallbackTriggered: boolean;
+  chunkCount: number;
+  citations: CitationReference[];
+  latencyMs: number;
+  clarificationHint?: string;
 }
 
 export interface WorkflowOptimizationMeta {
@@ -722,6 +740,63 @@ async function prepareOptimizedMentorContext(
     preservedFacts: priorMemory?.preservedFacts,
   });
 
+  // Phase 3 Adaptive Hybrid RAG lookup (when enabled and either retriever or DB is present)
+  let retrievalMeta: WorkflowRetrievalMeta | null = null;
+  let retrievedChunks: Awaited<ReturnType<Retriever['retrieve']>>['chunks'] = [];
+
+  const useKnowledgeBase = payload.useKnowledgeBase !== false;
+  if (useKnowledgeBase && (deps.retriever || (deps.db && deps.userId))) {
+    try {
+      const ctx = promptPair.context;
+      const retriever =
+        deps.retriever ??
+        new AdaptiveRetriever({
+          db: deps.db!,
+          provider: deps.provider,
+          logger: deps.logger,
+          activeMilestone: ctx.activeMilestone,
+          blueprintTitle: ctx.title,
+        });
+
+      const requestedStrategy =
+        typeof payload.retrievalStrategy === 'string' && payload.retrievalStrategy !== 'auto'
+          ? (payload.retrievalStrategy as RetrievalStrategy)
+          : undefined;
+
+      const retrievalRes = await retriever.retrieve({
+        userId: deps.userId || 'anonymous',
+        query: latestUserQuery,
+        roadmapId: roadmapId || undefined,
+        topK: 5,
+        strategyHint: requestedStrategy,
+      });
+
+      if (retrievalRes.strategyUsed !== 'direct') {
+        retrievedChunks = retrievalRes.chunks || [];
+        const assembled = assembleGroundedContext(retrievedChunks, {
+          query: latestUserQuery,
+          maxContextTokens: complexity === 'simple' ? 600 : complexity === 'complex' ? 1600 : 1000,
+        });
+
+        retrievalMeta = {
+          strategyUsed: retrievalRes.strategyUsed,
+          queryIntent: retrievalRes.queryIntent,
+          confidence: retrievalRes.confidence,
+          insufficientEvidence: retrievalRes.insufficientEvidence,
+          fallbackTriggered: Boolean(retrievalRes.fallbackTriggered),
+          chunkCount: assembled.keptChunks.length,
+          citations: assembled.citations,
+          latencyMs: retrievalRes.latencyMs,
+          clarificationHint: retrievalRes.clarificationHint,
+        };
+      }
+    } catch (err) {
+      deps.logger?.warn('mentor_rag_lookup_notice', {
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   const optResult = tokenManager.optimizeContext({
     systemInstruction: optimizationEnabled
       ? promptPair.optimizedSystemInstruction
@@ -729,16 +804,42 @@ async function prepareOptimizedMentorContext(
     baselineSystemInstruction: promptPair.baselineSystemInstruction,
     messages: rawMessages,
     query: latestUserQuery,
+    retrievedChunks,
+    maxContextTokens: complexity === 'simple' ? 600 : complexity === 'complex' ? 1600 : 1000,
     conversationSummary: priorMemory?.summaryText,
     preservedFacts: priorMemory?.preservedFacts,
     complexity,
     optimizationEnabled,
   });
 
+  // Inject cited grounded context (or explicit anti-hallucination note) without double-counting tokens
+  let systemInstructionWithRag = optResult.systemInstruction;
+  if (retrievalMeta) {
+    if (!retrievalMeta.insufficientEvidence && retrievedChunks.length > 0) {
+      const assembled = assembleGroundedContext(retrievedChunks, {
+        query: latestUserQuery,
+        maxContextTokens: complexity === 'simple' ? 600 : complexity === 'complex' ? 1600 : 1000,
+      });
+      if (assembled.contextBlock) {
+        systemInstructionWithRag += `\nGROUNDING_RULE: Cite facts from <retrieved_context> with bracket markers [1], [2]. Never fabricate citations.\n${assembled.contextBlock}`;
+        retrievalMeta.citations = assembled.citations;
+        retrievalMeta.chunkCount = assembled.keptChunks.length;
+      }
+    } else if (retrievalMeta.insufficientEvidence) {
+      systemInstructionWithRag += `\nKB_NOTICE: Uploaded knowledge base did not yield high-confidence evidence${
+        retrievalMeta.clarificationHint ? ` (${retrievalMeta.clarificationHint})` : ''
+      }. Do NOT invent citations or claim unsupported info came from uploaded docs.`;
+    }
+  }
+
   return {
     roadmapId,
     priorMemory,
-    optResult,
+    optResult: {
+      ...optResult,
+      systemInstruction: systemInstructionWithRag,
+    },
+    retrievalMeta,
     complexity,
     routingMode,
     optimizationEnabled,
@@ -802,6 +903,7 @@ export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown
     model_used: res.modelUsed,
     usage,
     optimization,
+    ...(prepared.retrievalMeta ? { retrieval: prepared.retrievalMeta } : {}),
   };
 }
 
@@ -1020,7 +1122,13 @@ export async function createMentorSseStream(
 
     controller.enqueue(
       encoder.encode(
-        `data: ${JSON.stringify({ type: 'telemetry', model_used: modelUsed, usage: enrichedUsage, optimization })}\n\n`
+        `data: ${JSON.stringify({
+          type: 'telemetry',
+          model_used: modelUsed,
+          usage: enrichedUsage,
+          optimization,
+          ...(prepared.retrievalMeta ? { retrieval: prepared.retrievalMeta } : {}),
+        })}\n\n`
       )
     );
     controller.enqueue(encoder.encode('data: [DONE]\n\n'));
