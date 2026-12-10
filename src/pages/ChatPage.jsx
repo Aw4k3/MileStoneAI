@@ -86,7 +86,10 @@ export default function ChatPage() {
     stopGenerating,
     clearMessages,
     retryLastMessage,
-  } = useChat(id, roadmapContext);
+  } = useChat(id, roadmapContext, {
+    routingMode: settings?.routing_mode,
+    optimizationEnabled: settings?.token_optimization_enabled,
+  });
 
   const [inputText, setInputText] = useState('');
   const [persona, setPersona] = useState('tutor');
@@ -360,6 +363,25 @@ export default function ChatPage() {
                             <RotateCcw className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
                             <span>Regenerate</span>
                           </button>
+                        )}
+
+                        {msg.telemetry?.usage && (
+                          <Link
+                            to="/analytics"
+                            className="hidden sm:inline-flex items-center gap-1 text-[10px] text-[#7a8296] hover:text-blue-400 transition-colors tnum"
+                            title="Open Token Analytics & Optimization Dashboard"
+                          >
+                            <span>{msg.telemetry.modelUsed || 'gemini'}</span>
+                            <span>·</span>
+                            <span>
+                              {msg.telemetry.usage.inputTokens} in / {msg.telemetry.usage.outputTokens} out
+                            </span>
+                            {Number(msg.telemetry.usage.estimatedSavedTokens) > 0 && (
+                              <span className="text-[#4cc38a]">
+                                (-{msg.telemetry.usage.estimatedSavedTokens} ctx)
+                              </span>
+                            )}
+                          </Link>
                         )}
                       </div>
                     )}

@@ -9,13 +9,21 @@ import type {
   TokenUsageBreakdown,
 } from './types.ts';
 
-function computeIndicativeCostUsd(modelId: string, inputTokens: number, outputTokens: number): number {
+export function computeIndicativeCostUsd(
+  modelId: string,
+  inputTokens: number,
+  outputTokens: number,
+  cachedInputTokens = 0
+): number {
   const cleanId = String(modelId || '').replace(/^models\//, '');
   const meta = MODEL_CATALOG.find((m) => m.id === cleanId);
   if (!meta) return 0;
-  const inCost = (Math.max(0, inputTokens) / 1_000_000) * meta.referenceInputUsdPer1M;
+  const billableNonCached = Math.max(0, inputTokens - Math.max(0, cachedInputTokens));
+  // Gemini implicit/explicit cached input typically bills at ~25% reference rate
+  const cachedCost = (Math.max(0, cachedInputTokens) / 1_000_000) * (meta.referenceInputUsdPer1M * 0.25);
+  const inCost = (billableNonCached / 1_000_000) * meta.referenceInputUsdPer1M;
   const outCost = (Math.max(0, outputTokens) / 1_000_000) * meta.referenceOutputUsdPer1M;
-  return Number((inCost + outCost).toFixed(8));
+  return Number((inCost + cachedCost + outCost).toFixed(8));
 }
 
 export function estimateTextTokens(text: string): number {
@@ -57,7 +65,7 @@ export function parseGeminiUsageMetadata(rawUsage: unknown, modelId: string): To
     thoughtsTokens,
     totalTokens,
     source: 'provider',
-    estimatedCostUsd: computeIndicativeCostUsd(modelId, safeIn - cachedInputTokens, safeOut),
+    estimatedCostUsd: computeIndicativeCostUsd(modelId, safeIn, safeOut, cachedInputTokens),
   };
 }
 
@@ -106,17 +114,39 @@ export class BaselineTokenManager implements TokenManager {
       .map((c) => `[${c.documentTitle}] ${c.content}`)
       .join('\n\n');
     const retrievedContextTokens = estimateTextTokens(assembledContext);
+    const toolTokens = estimateTextTokens(input.toolDescriptionsText || '');
+    const baselineInputTokens = systemTokens + historyTokens + retrievedContextTokens + toolTokens;
 
     return {
       systemInstruction: input.systemInstruction,
       messages,
       assembledContext,
       estimatedSavedTokens: 0,
+      baselineInputTokens,
+      memorySummary: String(input.conversationSummary || ''),
+      preservedFacts: [...(input.preservedFacts || [])],
+      prunedMessages: [],
+      optimizationStats: {
+        optimizationEnabled: false,
+        complexity: input.complexity || 'standard',
+        originalTurns: messages.length,
+        keptTurns: messages.length,
+        dedupedTurns: 0,
+        prunedTurns: 0,
+        compressedTurns: 0,
+        chunksIn: (input.retrievedChunks || []).length,
+        chunksKept: (input.retrievedChunks || []).length,
+        chunksDeduped: 0,
+        summaryApplied: false,
+        summaryUpdateNeeded: false,
+        factsPreservedCount: (input.preservedFacts || []).length,
+      },
       breakdown: {
         systemTokens,
         historyTokens,
         retrievedContextTokens,
-        inputTokens: systemTokens + historyTokens + retrievedContextTokens,
+        toolTokens,
+        inputTokens: baselineInputTokens,
       },
     };
   }

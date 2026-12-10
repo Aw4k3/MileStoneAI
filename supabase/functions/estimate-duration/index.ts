@@ -7,6 +7,7 @@ import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
 import { parsePlainObject, requireNonEmptyString } from "../_shared/core/validation.ts";
 import { estimatePathwayDurationWorkflow } from "../_shared/services/aiWorkflows.ts";
+import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const logger = createLogger("estimate-duration");
@@ -46,8 +47,18 @@ serve(async (req: Request) => {
     }
 
     const provider = new GeminiProvider({ apiKey, router, logger });
+    const userPrefs = await loadUserOptimizationPrefs(authCheck.supabaseAdmin, authCheck.userId);
     const result = await estimatePathwayDurationWorkflow(
-      { provider, router, logger },
+      {
+        provider,
+        router,
+        logger,
+        db: authCheck.supabaseAdmin,
+        userId: authCheck.userId,
+        requestId: crypto.randomUUID(),
+        routingMode: userPrefs.routingMode,
+        optimizationEnabled: userPrefs.optimizationEnabled,
+      },
       { goal }
     );
 

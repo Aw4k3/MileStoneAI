@@ -3,6 +3,8 @@
 
 export type ModelTier = 'lite' | 'flash' | 'pro';
 
+export type RoutingMode = 'auto' | 'eco' | 'balanced' | 'pro';
+
 export type TaskComplexity = 'simple' | 'standard' | 'complex';
 
 export type CapabilityTask =
@@ -48,6 +50,8 @@ export interface TokenUsageBreakdown {
   historyTokens?: number;
   retrievedContextTokens?: number;
   toolTokens?: number;
+  baselineInputTokens?: number;
+  estimatedSavedTokens?: number;
   estimatedCostUsd: number;
 }
 
@@ -66,6 +70,7 @@ export interface LLMGenerateRequest {
   expectJson?: boolean;
   preferredModel?: string;
   modelTier?: ModelTier | 'auto';
+  routingMode?: RoutingMode;
   complexity?: TaskComplexity;
   timeoutMs?: number;
   singleModel?: boolean;
@@ -111,6 +116,7 @@ export interface ModelSelectionContext {
   task: CapabilityTask;
   preferredModel?: string;
   requestedTier?: ModelTier | 'auto';
+  routingMode?: RoutingMode;
   complexity?: TaskComplexity;
   singleModel?: boolean;
 }
@@ -228,16 +234,40 @@ export interface Retriever {
 // ---------------------------------------------------------------------------
 
 export interface ContextMessageInput {
+  id?: string;
   role: 'user' | 'assistant' | 'model' | 'system';
   content: string;
 }
 
+export interface ContextOptimizationStats {
+  optimizationEnabled: boolean;
+  complexity: TaskComplexity;
+  originalTurns: number;
+  keptTurns: number;
+  dedupedTurns: number;
+  prunedTurns: number;
+  compressedTurns: number;
+  chunksIn: number;
+  chunksKept: number;
+  chunksDeduped: number;
+  summaryApplied: boolean;
+  summaryUpdateNeeded: boolean;
+  factsPreservedCount: number;
+}
+
 export interface ContextOptimizationInput {
   systemInstruction: string;
+  baselineSystemInstruction?: string;
   messages: ContextMessageInput[];
+  query?: string;
   maxHistoryTokens?: number;
   retrievedChunks?: RetrievedChunk[];
   maxContextTokens?: number;
+  toolDescriptionsText?: string;
+  conversationSummary?: string;
+  preservedFacts?: string[];
+  complexity?: TaskComplexity;
+  optimizationEnabled?: boolean;
 }
 
 export interface ContextOptimizationResult {
@@ -245,10 +275,44 @@ export interface ContextOptimizationResult {
   messages: ChatTurnMessage[];
   assembledContext: string;
   estimatedSavedTokens: number;
+  baselineInputTokens: number;
+  memorySummary: string;
+  preservedFacts: string[];
+  prunedMessages: ChatTurnMessage[];
+  optimizationStats: ContextOptimizationStats;
   breakdown: Pick<
     TokenUsageBreakdown,
-    'systemTokens' | 'historyTokens' | 'retrievedContextTokens' | 'inputTokens'
+    'systemTokens' | 'historyTokens' | 'retrievedContextTokens' | 'toolTokens' | 'inputTokens'
   >;
+}
+
+export interface BenchmarkCaseResult {
+  id: string;
+  label: string;
+  category: 'chat_history' | 'prompt_compression' | 'rag_context' | 'routing';
+  baselineInputTokens: number;
+  optimizedInputTokens: number;
+  tokensSaved: number;
+  savingsPercent: number;
+  baselineEstimatedCostUsd: number;
+  optimizedEstimatedCostUsd: number;
+  requiredFactsTotal: number;
+  requiredFactsRetained: number;
+  factRetentionRate: number;
+  qualityPassed: boolean;
+  notes: string;
+}
+
+export interface BenchmarkSuiteReport {
+  generatedAt: string;
+  methodology: string;
+  totalBaselineTokens: number;
+  totalOptimizedTokens: number;
+  totalTokensSaved: number;
+  overallSavingsPercent: number;
+  averageFactRetentionRate: number;
+  allQualityChecksPassed: boolean;
+  cases: BenchmarkCaseResult[];
 }
 
 export interface TokenManager {

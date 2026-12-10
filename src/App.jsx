@@ -17,6 +17,7 @@ const RoadmapPage = lazy(() => import('./pages/RoadmapPage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
+const TokenAnalyticsPage = lazy(() => import('./pages/TokenAnalyticsPage'));
 
 function RouteLoadingFallback() {
   return (
@@ -96,6 +97,14 @@ export default function App() {
                   element={
                     <PrivateRoute>
                       <SettingsPage />
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/analytics"
+                  element={
+                    <PrivateRoute>
+                      <TokenAnalyticsPage />
                     </PrivateRoute>
                   }
                 />

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { MOCK_SETTINGS } from '../lib/mockData';
+import { clearLocalTelemetry } from '../lib/tokenTelemetry';
 
 const DEFAULT_NOTIFICATION_PREFS = {
   milestone_completed: true,
@@ -13,6 +14,8 @@ const DEFAULT_NOTIFICATION_PREFS = {
 
 const FALLBACK_SETTINGS = {
   ...MOCK_SETTINGS,
+  routing_mode: 'auto',
+  token_optimization_enabled: true,
   push_enabled: false,
   notification_preferences: DEFAULT_NOTIFICATION_PREFS,
 };
@@ -88,6 +91,8 @@ export function useSettings() {
 
     const ops = await Promise.all([
       supabase.from('chat_messages').delete().eq('user_id', user.id),
+      supabase.from('conversation_memory').delete().eq('user_id', user.id),
+      supabase.from('token_usage_logs').delete().eq('user_id', user.id),
       supabase.from('roadmaps').delete().eq('user_id', user.id),
       supabase.from('push_subscriptions').delete().eq('user_id', user.id),
       supabase
@@ -104,6 +109,8 @@ export function useSettings() {
         .from('user_settings')
         .update({
           default_model: 'flash',
+          routing_mode: 'auto',
+          token_optimization_enabled: true,
           notification_pacing: 'daily',
           push_enabled: false,
           mentor_persona: 'tutor',
@@ -112,11 +119,17 @@ export function useSettings() {
         .eq('user_id', user.id),
     ]);
 
-    const firstError = ops.find((r) => r?.error)?.error;
-    if (firstError) {
-      throw firstError;
+    const blockingError = ops.find(
+      (r) =>
+        r?.error &&
+        !String(r.error.message || '').includes('does not exist') &&
+        r.error.code !== '42P01'
+    )?.error;
+    if (blockingError) {
+      throw blockingError;
     }
 
+    clearLocalTelemetry();
     setSettings(FALLBACK_SETTINGS);
   };
 

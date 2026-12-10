@@ -117,4 +117,70 @@ describe('AI Workflows with MockLLMProvider (Offline)', () => {
     expect(titleFallback.status).toBe(200);
     expect((titleFallback.body as { title: string }).title).toBe('Distributed Systems In Rust');
   });
+
+  it('emits usage + optimization telemetry in SSE and persists token log & memory updates', async () => {
+    const provider = new MockLLMProvider({
+      handler: (req) => {
+        if (req.task === 'summarization') {
+          return 'Session summary: building Rust async queue on Windows with Postgres 17.';
+        }
+        return 'Step one: use bounded mpsc channels cleanly.';
+      },
+    });
+
+    const loggedRows: Record<string, unknown>[] = [];
+    const memoryRows: Record<string, unknown>[] = [];
+    const mockDb = {
+      from: (table: string) => ({
+        insert: async (row: Record<string, unknown>) => {
+          if (table === 'token_usage_logs') loggedRows.push(row);
+          return { error: null };
+        },
+        upsert: async (row: Record<string, unknown>) => {
+          if (table === 'conversation_memory') memoryRows.push(row);
+          return { error: null };
+        },
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: null, error: null }),
+            }),
+          }),
+        }),
+      }),
+    };
+
+    const verboseTurn = 'Please note we are targeting Windows with Postgres 17 RLS.\n' + 'extra filler context '.repeat(35);
+    const { stream } = await createMentorSseStream(
+      {
+        provider,
+        db: mockDb,
+        userId: 'user-telemetry-test',
+        routingMode: 'auto',
+      },
+      {
+        roadmapId: '11111111-1111-4111-8111-111111111111',
+        roadmapContext: {
+          title: 'Rust Systems',
+          activeMilestone: 'Async Queues',
+          completedTaskTitles: ['Setup Cargo', 'Build HTTP ping', 'Add CI', 'Configure lint'],
+          pendingTaskTitles: ['Implement bounded channel'],
+        },
+        chatHistory: [
+          { role: 'user', text: verboseTurn },
+          { role: 'assistant', text: verboseTurn },
+          { role: 'user', text: 'Same follow up question' },
+          { role: 'user', text: 'Same follow up question' },
+        ],
+        message: 'How big should the channel buffer be?',
+      }
+    );
+
+    const sseText = await new Response(stream).text();
+    expect(sseText).toContain('"type":"telemetry"');
+    expect(sseText).toContain('"estimatedSavedTokens":');
+    expect(sseText).toContain('data: [DONE]');
+    expect(loggedRows.length).toBeGreaterThanOrEqual(1);
+    expect(loggedRows[0].action).toBe('mentor_chat');
+  });
 });

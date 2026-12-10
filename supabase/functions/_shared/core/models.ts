@@ -8,6 +8,8 @@ import type {
   ModelSelectionContext,
   ModelSelectionResult,
   ModelTier,
+  RoutingMode,
+  TaskComplexity,
 } from './types.ts';
 
 export const DEFAULT_BLUEPRINT_MODEL = 'gemini-3.5-flash';
@@ -256,6 +258,38 @@ export function buildRouterOverridesFromEnv(env: Record<string, string | undefin
   };
 }
 
+export function classifyQueryComplexity(
+  query: string,
+  historyTurnCount = 0
+): TaskComplexity {
+  const clean = String(query || '').trim();
+  if (!clean) return 'simple';
+
+  const hasCodeBlock = /```|`[^`]{12,}`|\b(function|class|SELECT|INSERT|async|await|std::|impl)\b/.test(clean);
+  const hasComplexIntent =
+    /\b(architect|architecture|trade-?off|compare|benchmark|debug|diagnose|refactor|optimize|design|multi-?step|step-by-step|deep dive|stack trace|concurrency|distributed)\b/i.test(
+      clean
+    );
+  const questionMarks = (clean.match(/\?/g) || []).length;
+
+  if (hasCodeBlock || hasComplexIntent || clean.length >= 280 || questionMarks >= 2) {
+    return 'complex';
+  }
+
+  const isShortSimple =
+    clean.length <= 90 &&
+    historyTurnCount <= 6 &&
+    !/\b(explain in detail|walk me through|roadmap|curriculum|project|exercise)\b/i.test(clean);
+
+  return isShortSimple ? 'simple' : 'standard';
+}
+
+export function normalizeRoutingMode(rawMode: unknown): RoutingMode {
+  const s = String(rawMode || '').toLowerCase().trim();
+  if (s === 'eco' || s === 'balanced' || s === 'pro' || s === 'auto') return s;
+  return 'auto';
+}
+
 export class DefaultModelRouter implements ModelRouter {
   private readonly overrides: RouterOverrides;
   private readonly disabledSet: Set<string>;
@@ -284,6 +318,7 @@ export class DefaultModelRouter implements ModelRouter {
 
   selectModels(context: ModelSelectionContext): ModelSelectionResult {
     const policy = TASK_ROUTING_POLICIES[context.task] || TASK_ROUTING_POLICIES.blueprint_compile;
+    const routingMode = normalizeRoutingMode(context.routingMode);
     const rawPreferred = context.preferredModel
       ? context.preferredModel.replace(/^models\//, '').trim()
       : undefined;
@@ -300,12 +335,23 @@ export class DefaultModelRouter implements ModelRouter {
       tierMappedPreferred = 'gemini-3.5-flash-lite';
     }
 
-    const complexityPreferred: string | undefined =
-      context.complexity === 'complex' && !tierMappedPreferred
-        ? this.overrides.preferredProModel || 'gemini-3.1-pro-preview'
-        : context.complexity === 'simple' && !tierMappedPreferred && context.task !== 'blueprint_compile'
-        ? 'gemini-3.5-flash-lite'
-        : undefined;
+    let modeOrComplexityPreferred: string | undefined;
+    if (routingMode === 'eco' && context.task !== 'embedding') {
+      modeOrComplexityPreferred = 'gemini-3.5-flash-lite';
+    } else if (routingMode === 'pro' && context.task !== 'embedding') {
+      modeOrComplexityPreferred = this.overrides.preferredProModel || 'gemini-3.1-pro-preview';
+    } else if (routingMode === 'balanced' && context.task !== 'embedding') {
+      modeOrComplexityPreferred =
+        context.task === 'mentor_chat'
+          ? this.overrides.defaultChatModel || DEFAULT_CHAT_MODEL
+          : this.overrides.defaultBlueprintModel || DEFAULT_BLUEPRINT_MODEL;
+    } else if (!tierMappedPreferred) {
+      if (context.complexity === 'complex' && context.task !== 'embedding') {
+        modeOrComplexityPreferred = this.overrides.preferredProModel || 'gemini-3.1-pro-preview';
+      } else if (context.complexity === 'simple' && context.task !== 'blueprint_compile' && context.task !== 'embedding') {
+        modeOrComplexityPreferred = 'gemini-3.5-flash-lite';
+      }
+    }
 
     const envPreferred =
       context.task === 'mentor_chat'
@@ -317,29 +363,39 @@ export class DefaultModelRouter implements ModelRouter {
     const validExplicit =
       tierMappedPreferred && !this.isRetired(tierMappedPreferred) ? tierMappedPreferred : undefined;
 
+    // Output token limit tuning by complexity for conversational tasks
+    let effectiveMaxOutputTokens = policy.maxOutputTokens;
+    if (context.task === 'mentor_chat') {
+      effectiveMaxOutputTokens =
+        context.complexity === 'simple'
+          ? 1024
+          : context.complexity === 'complex'
+          ? 2560
+          : 1800;
+    }
+
     if (context.singleModel && validExplicit) {
       return {
         models: [validExplicit],
         primaryModel: validExplicit,
         temperature: policy.temperature,
-        maxOutputTokens: policy.maxOutputTokens,
+        maxOutputTokens: effectiveMaxOutputTokens,
         timeoutMs: policy.timeoutMs,
         selectionReason: `Single-model pin (${validExplicit})`,
       };
     }
 
-    const ordered = [
-      validExplicit,
-      complexityPreferred,
-      envPreferred,
-      ...policy.defaultChain,
-    ].filter((m, idx, arr): m is string => {
+    const ordered = (
+      routingMode === 'eco' || routingMode === 'pro'
+        ? [modeOrComplexityPreferred, validExplicit, envPreferred, ...policy.defaultChain]
+        : [validExplicit, modeOrComplexityPreferred, envPreferred, ...policy.defaultChain]
+    ).filter((m, idx, arr): m is string => {
       if (!m || this.isRetired(m)) return false;
       return arr.indexOf(m) === idx;
     });
 
     const models = ordered.length > 0 ? ordered : [DEFAULT_BLUEPRINT_MODEL];
-    const reasonParts = [`task=${context.task}`];
+    const reasonParts = [`task=${context.task}`, `mode=${routingMode}`];
     if (rawPreferred && this.isRetired(rawPreferred)) {
       reasonParts.push(`skipped_retired=${rawPreferred}`);
     } else if (validExplicit) {
@@ -353,7 +409,7 @@ export class DefaultModelRouter implements ModelRouter {
       models,
       primaryModel: models[0],
       temperature: policy.temperature,
-      maxOutputTokens: policy.maxOutputTokens,
+      maxOutputTokens: effectiveMaxOutputTokens,
       timeoutMs: policy.timeoutMs,
       selectionReason: reasonParts.join(', '),
     };

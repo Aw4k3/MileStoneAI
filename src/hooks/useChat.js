@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { DEFAULT_BLUEPRINT_MODEL } from '../lib/constants';
 import { sendMentorMessage } from '../lib/gemini';
 import { MOCK_CHAT_MESSAGES } from '../lib/mockData';
+import { recordLocalTelemetry } from '../lib/tokenTelemetry';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -75,7 +76,7 @@ async function syncLocalRoadmapIfMissing(userId, roadmapId) {
   }
 }
 
-export function useChat(roadmapId, roadmapContext = {}) {
+export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
@@ -224,6 +225,8 @@ export function useChat(roadmapId, roadmapContext = {}) {
     let accumulatedContent = '';
     let streamSucceeded = false;
     let wasUserAborted = false;
+    let turnTelemetry = null;
+    const turnStartedAt = Date.now();
 
     abortReasonRef.current = null;
     const controller = new AbortController();
@@ -247,7 +250,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
     };
 
     const historySlice = (options.skipAppendUser ? priorHistory.slice(0, -1) : priorHistory)
-      .slice(-10)
+      .slice(-24)
       .map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
         text: m.content,
@@ -277,6 +280,9 @@ export function useChat(roadmapId, roadmapContext = {}) {
           },
           signal: controller.signal,
           body: JSON.stringify({
+            roadmapId,
+            routingMode: aiOptions?.routingMode || 'auto',
+            optimizationEnabled: aiOptions?.optimizationEnabled !== false,
             roadmapContext: ctx,
             persona,
             chatHistory: historySlice,
@@ -321,6 +327,22 @@ export function useChat(roadmapId, roadmapContext = {}) {
             if (!dataStr || dataStr === '[DONE]') return;
             try {
               const parsed = JSON.parse(dataStr);
+              if (parsed.type === 'telemetry' && parsed.usage) {
+                turnTelemetry = {
+                  modelUsed: parsed.model_used || null,
+                  usage: parsed.usage,
+                  optimization: parsed.optimization || null,
+                };
+                recordLocalTelemetry({
+                  action: 'mentor_chat',
+                  roadmapId,
+                  modelUsed: parsed.model_used || undefined,
+                  usage: parsed.usage,
+                  optimization: parsed.optimization || {},
+                  latencyMs: Date.now() - turnStartedAt,
+                });
+                return;
+              }
               if (parsed.chunk) {
                 appendChunk(parsed.chunk);
               }
@@ -368,7 +390,10 @@ export function useChat(roadmapId, roadmapContext = {}) {
     if (!wasUserAborted && (!streamSucceeded || !accumulatedContent.trim())) {
       try {
         const aiResponse = await sendMentorMessage({
-          messages: messagesWithUser.slice(-10),
+          roadmapId,
+          routingMode: aiOptions?.routingMode || 'auto',
+          optimizationEnabled: aiOptions?.optimizationEnabled !== false,
+          messages: messagesWithUser.slice(-24),
           roadmap_title: ctx.title,
           goal_summary: ctx.goalSummary,
           active_milestone: ctx.activeMilestone,
@@ -385,6 +410,13 @@ export function useChat(roadmapId, roadmapContext = {}) {
           throw new Error('Empty mentor reply');
         }
         accumulatedContent = fallbackReply;
+        if (aiResponse?.usage) {
+          turnTelemetry = {
+            modelUsed: aiResponse.model_used || null,
+            usage: aiResponse.usage,
+            optimization: aiResponse.optimization || null,
+          };
+        }
 
         const botMsg = {
           id: botMsgId,
@@ -393,6 +425,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
           role: 'assistant',
           content: accumulatedContent,
           persona,
+          ...(turnTelemetry ? { telemetry: turnTelemetry } : {}),
           created_at: new Date().toISOString(),
         };
 
@@ -421,6 +454,7 @@ export function useChat(roadmapId, roadmapContext = {}) {
         role: 'assistant',
         content: accumulatedContent,
         persona,
+        ...(turnTelemetry ? { telemetry: turnTelemetry } : {}),
         created_at: new Date().toISOString(),
       };
 

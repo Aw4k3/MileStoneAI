@@ -517,6 +517,31 @@ const TECH_ENDPOINTS = [
   -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{"action": "dispatch", "eventKey": "milestone_completed:uuid", "eventType": "milestone_completed", "title": "Milestone completed"}'`,
   },
+  {
+    name: 'Endpoint 5: Token Telemetry & Optimization Benchmark',
+    slug: 'token-analytics',
+    method: 'POST',
+    path: '/functions/v1/token-analytics',
+    model: 'Postgres Ledger + Optimizer',
+    temp: 'N/A',
+    responseMime: 'application/json',
+    description:
+      'Aggregates per-request Gemini usageMetadata and tokenizer estimates from Postgres token_usage_logs, or executes the reproducible baseline-vs-optimized benchmark suite.',
+    response: {
+      storageReady: true,
+      windowDays: 30,
+      summary: {
+        totalRequests: 14,
+        totalTokens: 9840,
+        totalTokensSaved: 3910,
+        overallSavingsPercent: 39.7,
+      },
+    },
+    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/token-analytics \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
+  -d '{"action": "summary", "days": 30}'`,
+  },
 ];
 
 const TEAM_MEMBERS = [

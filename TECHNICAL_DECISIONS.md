@@ -46,3 +46,39 @@ All decisions below strictly satisfy the **100% Free and Open-Source Infrastruct
 - **Context:** Plain `console.warn` / `console.error` calls risk leaking Bearer JWTs, API keys, or query parameters (`?key=`) into logs.
 - **Decision:** Introduce `createLogger()` in `supabase/functions/_shared/core/errors.ts` with automatic regex + field-key redaction before log serialization.
 - **Consequences:** Consistent structured telemetry ready for Phase 7 observability without leaking credentials.
+
+---
+
+## ADR-006: Hybrid Constraint Extraction + Rolling `conversation_memory` Summarization
+
+- **Status:** Accepted (Phase 2)
+- **Context:** Sending full multi-turn chat histories wastes input tokens, while naive fixed-length slicing silently drops technical constraints, deadlines, and stack choices introduced early in a thread.
+- **Decision:** Implement `AdaptiveTokenManager` in `contextOptimizer.ts` to extract critical constraints deterministically before pruning, combine sliding-window recency with lexical relevance scoring, inject a compact `CONVERSATION_MEMORY` block, and asynchronously refresh `public.conversation_memory` via Lite-tier summarization when pruned turn volume exceeds threshold.
+- **Consequences:** Long conversations preserve critical constraints with zero streaming blocking delay and zero paid Redis/vector session infrastructure.
+
+---
+
+## ADR-007: Prefix-First Cache-Friendly Prompt Templates & Complexity-Aware Routing
+
+- **Status:** Accepted (Phase 2)
+- **Context:** Embedding dynamic blueprint titles on line 1 of system prompts disrupts prefix caching, and sending identical large Flash/Pro output budgets for simple lookups wastes free-tier quota.
+- **Decision:** Separate static instructions (`STABLE_MENTOR_PREFIX`) before dynamic blueprint state in `promptTemplates.ts`, classify query complexity deterministically (`classifyQueryComplexity`), and support configurable routing modes (`auto`, `eco`, `balanced`, `pro`) in `user_settings`.
+- **Consequences:** Enables Gemini implicit prefix caching and routes simple tasks to `gemini-3.5-flash-lite` while keeping Pro/Flash for complex reasoning.
+
+---
+
+## ADR-008: Apples-to-Apples Baseline Comparison & Quality Gate Pairing
+
+- **Status:** Accepted (Phase 2)
+- **Context:** Reporting token savings without an explicit baseline or quality guard risks cherry-picking numbers that degrade answer completeness.
+- **Decision:** Compute `baseline_input_tokens` and `estimatedSavedTokens` using the exact same `estimateTextTokens()` function on unoptimized verbose prompts and unpruned turns, and pair the reproducible benchmark suite (`benchmark.ts`) with mandatory `requiredFacts` retention checks.
+- **Consequences:** Every reported reduction metric in `token_usage_logs` and `/analytics` is auditable and paired with fact retention verification.
+
+---
+
+## ADR-009: Explicit Least-Privilege Grants on Phase 2 Tables
+
+- **Status:** Accepted (Phase 2)
+- **Context:** Early migration `20261120000001_grant_permissions.sql` enabled permissive default privileges on schema `public`.
+- **Decision:** Explicitly run `REVOKE ALL ON ... FROM anon, PUBLIC` on `token_usage_logs` and `conversation_memory`, granting only `SELECT, DELETE` (plus `INSERT, UPDATE` on `conversation_memory`) to `authenticated` under `auth.uid() = user_id` RLS and full write access to `service_role`.
+- **Consequences:** Anonymous clients cannot access token telemetry or conversation memory tables; Phase 8 will audit legacy tables identically.

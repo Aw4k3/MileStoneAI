@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 1 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 2 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -28,16 +28,30 @@ Updated: **Phase 1 Complete** (`100% Free & Open-Source Stack`)
   - Added 7 automated test files (21 passing tests) covering routing, validation, log redaction, token parsing, Gemini failover/SSE via mock fetch, offline AI workflows, and client adapters.
 - **Documentation Sync:** Added `ARCHITECTURE.md`, `TECHNICAL_DECISIONS.md`, `DEVELOPMENT_PROGRESS.md`, and updated `README.md` / `PRODUCT.md` to eliminate stale `Gemini 2.5 Flash` drift.
 
+### Phase 2: Token Optimization Foundation & Usage Analytics
+- **Database Schema (`supabase/migrations/20261211000000_token_optimization.sql`):**
+  - Added `public.token_usage_logs` (input, output, cached, thoughts, component token breakdown, baseline vs saved tokens, indicative USD cost, latency, `usage_source` `'provider' | 'estimated'`) under RLS + explicit `REVOKE ALL FROM anon`.
+  - Added `public.conversation_memory` storing rolling compressed session summaries and preserved constraints/facts per `(user_id, roadmap_id)`.
+  - Extended `public.user_settings` with `routing_mode` (`auto | eco | balanced | pro`) and `token_optimization_enabled`.
+- **Context Optimizer, Prompt Templates & Complexity Routing (`supabase/functions/_shared/core/`):**
+  - Created `contextOptimizer.ts` (`AdaptiveTokenManager`): duplicate/near-duplicate message detection, older-turn text compression, constraint/fact extraction, token-budget sliding window + lexical relevance scoring, rolling memory summary builder, and retrieved chunk overlap deduplication.
+  - Created `promptTemplates.ts`: prefix-cache-aligned templates (`STABLE_MENTOR_PREFIX`) ahead of dynamic state + unoptimized baseline builders for honest comparison.
+  - Upgraded `models.ts`: added `classifyQueryComplexity()`, configurable `routingMode` strategies (`auto`, `eco`, `balanced`, `pro`), and complexity-tuned `maxOutputTokens` on `mentor_chat`.
+  - Created `benchmark.ts`: reproducible 4-case baseline-vs-optimized suite measuring **44.8% input token reduction (1,978 -> 1,091 tokens)** alongside **100% critical fact retention**.
+- **Service Ledger, Edge Adapters & Frontend Analytics (`_shared/services/`, `src/`):**
+  - Created `usageLedger.ts` and wired `aiWorkflows.ts` + Edge Functions (`gemini-proxy`, `chat-mentor`, `estimate-duration`, `generate-roadmap`, and new `token-analytics`) to emit and persist per-request telemetry and refresh rolling conversation memory.
+  - Added `/analytics` (`TokenAnalyticsPage.jsx` + `useTokenAnalytics.js`), routing/optimization controls in `SettingsPage.jsx`, and unobtrusive per-message token telemetry badges in `ChatPage.jsx`.
+- **Verification:** `11` Vitest test files (`31` tests) passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors across `72` files, `vite build` passing cleanly.
+
 ---
 
 ## In Progress
-- None (Phase 1 verification complete; ready to proceed to Phase 2).
+- None (Phase 2 verification complete; ready to proceed to Phase 3).
 
 ---
 
 ## Pending Roadmap
 
-- [ ] **Phase 2:** Token Optimization Foundation (DB ledger `token_usage_logs`, sliding-window history management, progressive conversation summarization, baseline-vs-optimized measurement)
 - [ ] **Phase 3:** Adaptive Hybrid RAG (document ingestion + Storage bucket + SHA-256 versioning, 4 chunking strategies, `pgvector` 768-dim + `tsvector` RRF hybrid search, query routing, fallback & citations)
 - [ ] **Phase 4:** Graph-Enhanced Retrieval (entity & relationship extraction in Postgres, multi-hop graph traversal integration into retriever)
 - [ ] **Phase 5:** MCP Server (official `@modelcontextprotocol/sdk` Tools, Resources, Prompts over both stateless Streamable HTTP and local `stdio` CLI)

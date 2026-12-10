@@ -155,6 +155,7 @@ export class GeminiProvider implements LLMProvider {
       task: request.task,
       preferredModel: request.preferredModel,
       requestedTier: request.modelTier,
+      routingMode: request.routingMode,
       complexity: request.complexity,
       singleModel: request.singleModel,
     });
@@ -230,6 +231,7 @@ export class GeminiProvider implements LLMProvider {
       task: request.task,
       preferredModel: request.preferredModel,
       requestedTier: request.modelTier,
+      routingMode: request.routingMode,
       complexity: request.complexity,
       singleModel: request.singleModel,
     });

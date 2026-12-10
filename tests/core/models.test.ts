@@ -7,6 +7,7 @@ import {
   MODEL_CATALOG,
   RETIRED_MODELS,
   buildRouterOverridesFromEnv,
+  classifyQueryComplexity,
 } from '../../supabase/functions/_shared/core/models.ts';
 
 describe('Model Catalog & DefaultModelRouter', () => {
@@ -71,5 +72,31 @@ describe('Model Catalog & DefaultModelRouter', () => {
       singleModel: true,
     });
     expect(pinned.models).toEqual(['gemini-3.5-flash-lite']);
+  });
+
+  it('classifies query complexity and applies eco/pro routingModes with tuned output limits', () => {
+    expect(classifyQueryComplexity('What is CORS?')).toBe('simple');
+    expect(
+      classifyQueryComplexity(
+        'Compare Raft vs Paxos under asymmetric network partitions and refactor this code:\n```ts\nasync function vote() {}\n```'
+      )
+    ).toBe('complex');
+
+    const router = new DefaultModelRouter();
+    const eco = router.selectModels({
+      task: 'mentor_chat',
+      routingMode: 'eco',
+      complexity: 'simple',
+    });
+    expect(eco.primaryModel).toBe('gemini-3.5-flash-lite');
+    expect(eco.maxOutputTokens).toBe(1024);
+
+    const pro = router.selectModels({
+      task: 'mentor_chat',
+      routingMode: 'pro',
+      complexity: 'complex',
+    });
+    expect(pro.primaryModel).toBe('gemini-3.1-pro-preview');
+    expect(pro.maxOutputTokens).toBe(2560);
   });
 });

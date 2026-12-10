@@ -10,7 +10,9 @@ import {
   normalizePacingKey,
 } from './constants';
 import { extractPublicErrorMessage } from '../../supabase/functions/_shared/core/errors.ts';
+import { estimateTextTokens } from '../../supabase/functions/_shared/core/tokenEstimator.ts';
 import { sanitizeExternalUrl } from '../../supabase/functions/_shared/core/validation.ts';
+import { recordLocalTelemetry } from './tokenTelemetry';
 
 export { DEFAULT_BLUEPRINT_MODEL, sanitizeExternalUrl };
 
@@ -77,6 +79,7 @@ async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
   const anonKey = supabaseAnonKey;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
 
   let authHeader = `Bearer ${anonKey}`;
   try {
@@ -119,6 +122,17 @@ async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
       const err = new Error(parsed.error);
       err.status = 500;
       throw err;
+    }
+
+    if (parsed?.usage) {
+      recordLocalTelemetry({
+        action: bodyPayload?.action || slug,
+        roadmapId: bodyPayload?.payload?.roadmapId || bodyPayload?.payload?.roadmap_id || null,
+        modelUsed: parsed.model_used || bodyPayload?.payload?.model || DEFAULT_BLUEPRINT_MODEL,
+        usage: parsed.usage,
+        optimization: parsed.optimization || {},
+        latencyMs: Date.now() - startedAt,
+      });
     }
 
     return parsed;
@@ -422,6 +436,8 @@ async function executeCompileChunk({
 
   if (isSupabaseConfigured) {
     try {
+      const promptTokens =
+        estimateTextTokens(systemInstruction || '') + estimateTextTokens(prompt || '');
       const data = await invokeSupabaseFunction(
         'gemini-proxy',
         {
@@ -434,6 +450,7 @@ async function executeCompileChunk({
             model,
             prompt,
             systemInstruction,
+            baselinePromptTokens: promptTokens,
           },
         },
         95000

@@ -24,7 +24,8 @@ Web and desktop browsers (plus PWA mobile/tablet), typically during active study
 - Structured multi-month milestone breakdowns with concrete deliverables and curated resources.
 - Interactive deliverables checklists with real-time progress recalculation.
 - 3-Question Micro-Quiz gate required to verify mastery before milestone completion.
-- Context-aware streaming AI mentor chat with persona switching and active milestone context injection.
+- Context-aware streaming AI mentor chat with persona switching, active milestone context injection, and rolling conversation memory compression.
+- Complexity-aware model routing (`Auto`, `Eco`, `Balanced`, `Pro`) and `/analytics` Token Optimization Dashboard comparing optimized runs against unoptimized baselines.
 - 1-click adaptive rebalance schedule.
 - Multi-format data export (Markdown, iCalendar, JSON).
 - Strict $0 free tier requirement utilizing Supabase and Google Gemini free tiers.

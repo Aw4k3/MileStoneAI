@@ -235,6 +235,7 @@ export default function RoadmapPage() {
 
     try {
       const quizData = await generateMicroQuizWithAI({
+        roadmapId: roadmap?.id || id,
         milestone_title: milestone.title,
         milestone_description: milestone.description,
         learning_objectives: milestone.learning_objectives || [],
@@ -339,6 +340,7 @@ export default function RoadmapPage() {
     setIsRebalancing(true);
     try {
       const res = await rebalanceRoadmapWithAI({
+        roadmapId: roadmap?.id || id,
         roadmap_title: roadmap.title,
         pacing: roadmap.pacing,
         duration_months: roadmap.duration_months,

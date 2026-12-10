@@ -18,6 +18,7 @@ import {
   rebalanceScheduleWorkflow,
   suggestTitlesWorkflow,
 } from "../_shared/services/aiWorkflows.ts";
+import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const logger = createLogger("gemini-proxy");
@@ -55,7 +56,17 @@ serve(async (req: Request) => {
     }
 
     const provider = new GeminiProvider({ apiKey, router, logger });
-    const deps = { provider, router, logger };
+    const userPrefs = await loadUserOptimizationPrefs(authCheck.supabaseAdmin, authCheck.userId);
+    const deps = {
+      provider,
+      router,
+      logger,
+      db: authCheck.supabaseAdmin,
+      userId: authCheck.userId,
+      requestId: crypto.randomUUID(),
+      routingMode: userPrefs.routingMode,
+      optimizationEnabled: userPrefs.optimizationEnabled,
+    };
 
     let result: Record<string, unknown>;
     switch (action) {

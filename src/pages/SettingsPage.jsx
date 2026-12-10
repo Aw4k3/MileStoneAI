@@ -1,5 +1,6 @@
 // src/pages/SettingsPage.jsx
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Settings as SettingsIcon,
@@ -16,6 +17,8 @@ import {
   Target,
   Users,
   Smartphone,
+  Cpu,
+  BarChart3,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
 import Modal from '../components/common/Modal';
@@ -41,6 +44,29 @@ const PERSONA_ICONS = {
   coach: Target,
   peer: Users,
 };
+
+const ROUTING_MODES = [
+  {
+    value: 'auto',
+    label: 'Auto (Complexity-aware)',
+    hint: 'Lite for quick lookups, Flash/Pro for complex tasks',
+  },
+  {
+    value: 'eco',
+    label: 'Eco (Lite first)',
+    hint: 'Prioritizes Flash-Lite models to minimize token budget',
+  },
+  {
+    value: 'balanced',
+    label: 'Balanced (Flash tier)',
+    hint: 'Low-latency Flash routing with automatic Lite fallback',
+  },
+  {
+    value: 'pro',
+    label: 'Pro (Deep reasoning)',
+    hint: 'Prioritizes Gemini Pro for dense synthesis & code review',
+  },
+];
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
@@ -79,6 +105,21 @@ export default function SettingsPage() {
 
   const handlePersonaChange = async (persona) => {
     await updateSettings({ mentor_persona: persona });
+    triggerSaveNotification();
+  };
+
+  const handleRoutingModeChange = async (routingMode) => {
+    await updateSettings({
+      routing_mode: routingMode,
+      default_model: routingMode === 'pro' ? 'pro' : 'flash',
+    });
+    triggerSaveNotification();
+  };
+
+  const handleOptimizationToggle = async () => {
+    await updateSettings({
+      token_optimization_enabled: settings?.token_optimization_enabled === false,
+    });
     triggerSaveNotification();
   };
 
@@ -346,6 +387,82 @@ export default function SettingsPage() {
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* 2b. AI Model Routing & Token Optimization */}
+        <div className="p-5 sm:p-6 rounded-xl bg-[#11141c] border border-white/[0.08] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Cpu className="w-4 h-4 text-[#7a8296] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <div>
+                <h2 className="text-sm font-medium text-[#eef0f5]">
+                  Model routing &amp; token optimization
+                </h2>
+                <p className="text-xs text-[#7a8296]">
+                  Configure complexity-based free-tier routing and sliding-window context trimming
+                </p>
+              </div>
+            </div>
+            <Link to="/analytics" className="btn-secondary text-xs h-8 px-3 self-start sm:self-auto shrink-0">
+              <BarChart3 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+              Token analytics
+            </Link>
+          </div>
+
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+            role="radiogroup"
+            aria-label="Model Routing Strategy"
+          >
+            {ROUTING_MODES.map((mode) => {
+              const active = (settings?.routing_mode || 'auto') === mode.value;
+              return (
+                <button
+                  key={mode.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => handleRoutingModeChange(mode.value)}
+                  className={`p-3.5 rounded-lg border text-left transition-colors ${
+                    active
+                      ? 'active-step-surface text-[#eef0f5]'
+                      : 'bg-[#0b0d14] border-white/[0.08] text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.18]'
+                  }`}
+                >
+                  <p className="font-medium text-xs text-[#eef0f5]">{mode.label}</p>
+                  <p className="text-[11px] text-[#7a8296] mt-0.5 leading-relaxed">{mode.hint}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pt-3 border-t border-white/[0.08] flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium text-[#eef0f5]">
+                Context compression &amp; rolling memory
+              </p>
+              <p className="text-xs text-[#7a8296] mt-0.5">
+                Deduplicates retries, preserves technical constraints, and trims verbose prefixes
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleOptimizationToggle}
+              className={`w-11 h-6 flex items-center rounded-full p-1 cursor-pointer transition-colors shrink-0 ${
+                settings?.token_optimization_enabled !== false
+                  ? 'bg-blue-500'
+                  : 'bg-[#1a1e28] border border-white/[0.12]'
+              }`}
+              aria-label="Toggle context optimization"
+              aria-pressed={settings?.token_optimization_enabled !== false}
+            >
+              <div
+                className={`bg-white w-4 h-4 rounded-full shadow-sm transform transition-transform ${
+                  settings?.token_optimization_enabled !== false ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
           </div>
         </div>
 

@@ -7,6 +7,7 @@ import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
 import { parsePlainObject } from "../_shared/core/validation.ts";
 import { createMentorSseStream } from "../_shared/services/aiWorkflows.ts";
+import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const logger = createLogger("chat-mentor");
@@ -40,8 +41,18 @@ serve(async (req: Request) => {
   try {
     const payload = parsePlainObject(await req.json());
     const provider = new GeminiProvider({ apiKey, router, logger });
+    const userPrefs = await loadUserOptimizationPrefs(authCheck.supabaseAdmin, authCheck.userId);
     const { stream, modelUsed } = await createMentorSseStream(
-      { provider, router, logger },
+      {
+        provider,
+        router,
+        logger,
+        db: authCheck.supabaseAdmin,
+        userId: authCheck.userId,
+        requestId: crypto.randomUUID(),
+        routingMode: userPrefs.routingMode,
+        optimizationEnabled: userPrefs.optimizationEnabled,
+      },
       payload,
       { signal: req.signal, userId: authCheck.userId }
     );
