@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "@cfworker/json-schema": "npm:@cfworker/json-schema@4.1.8",
+    "@modelcontextprotocol/sdk/": "npm:@modelcontextprotocol/sdk@1.32.2/",
+    "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2",
+    "zod": "npm:zod@4.6.7"
+  }
+}

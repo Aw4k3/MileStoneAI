@@ -49,6 +49,10 @@
 - **Multi-Strategy Ingestion**: Ingest Markdown, code, plain text, JSON, or CSV with SHA-256 deduplication, version increments, and 4 chunking strategies (`structure_aware`, `semantic`, `recursive`, `fixed_overlap`).
 - **Hybrid + Multi-Hop Graph Retrieval**: Combines `gemini-embedding-001` (`768`-dim `pgvector`), `tsvector` GIN full-text search (RRF), MMR reranking, and Postgres recursive CTE knowledge graph traversal (`knowledge_entities`, `knowledge_relationships`) to bridge cross-document answers with `[1]` citations and graph reasoning paths.
 
+### 6. Model Context Protocol (MCP) Server (`Streamable HTTP` + `stdio` CLI)
+- **Official SDK Interoperability**: Built with `@modelcontextprotocol/sdk` (MIT) + `zod` (MIT), exposing **9 verified tools**, **7 tenant-safe resources** (plus document URI template completion), and **4 reusable workflow prompts**.
+- **Dual Transports**: Connect desktop clients locally via `npm run mcp:stdio` (`mcp/stdio.mjs`), run a stateful local HTTP endpoint (`npm run mcp:http`), or connect remotely to Supabase Edge `POST /functions/v1/mcp-server` with JWT + RLS isolation. Copy-ready `mcpServers` JSON snippets are built into `/settings` and documented in [docs/MCP_SERVER.md](docs/MCP_SERVER.md).
+
 ### 6. Blueprint & Course Management
 - **Dashboard Overview**: View all active courses, completed achievements, and XP statistics at a glance.
 - **Safe Deletion Flow**: Dedicated delete action with confirmation modals for courses and blueprints to prevent accidental data loss.
@@ -130,6 +134,7 @@ npx supabase functions deploy estimate-duration
 npx supabase functions deploy gemini-proxy
 npx supabase functions deploy token-analytics
 npx supabase functions deploy knowledge-base
+npx supabase functions deploy mcp-server
 npx supabase secrets set GEMINI_API_KEY=your-gemini-api-key
 ```
 
@@ -158,6 +163,10 @@ npm run build
 
 # Preview production build locally
 npm run preview
+
+# Run official Milestone AI MCP Server locally (stdio or Streamable HTTP)
+npm run mcp:stdio
+npm run mcp:http
 ```
 
 ---

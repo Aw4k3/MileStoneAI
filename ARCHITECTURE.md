@@ -1,34 +1,49 @@
 # Milestone AI — System Architecture
 
-> Current Stage: **Phase 4 — Graph-Enhanced Retrieval (GraphRAG) Complete** (`100% Free & Open-Source Infrastructure`)
+> Current Stage: **Phase 5 — Official MCP Server (Streamable HTTP + stdio CLI) Complete** (`100% Free & Open-Source Infrastructure`)
 
 ## Architectural Overview
 
-Milestone AI separates browser UI state, transport/auth wrappers, domain AI workflows, adaptive hybrid + graph retrieval (`pgvector` + FTS + Postgres recursive graph traversal), token optimization, and runtime-agnostic core interfaces while remaining deployable on 100% free-tier infrastructure (Vercel Hobby, Supabase Free Tier, Google Gemini AI Studio Free Tier, and GitHub Actions public repo CI).
+Milestone AI separates browser UI state, transport/auth wrappers, MCP server adapters, domain AI workflows, adaptive hybrid + graph retrieval (`pgvector` + FTS + Postgres recursive graph traversal), token optimization, and runtime-agnostic core interfaces while remaining deployable on 100% free-tier infrastructure (Vercel Hobby, Supabase Free Tier, Google Gemini AI Studio Free Tier, and GitHub Actions public repo CI).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    React 19 + Vite 8 PWA Frontend                       │
-│   Pages & Hooks (/knowledge KB + Graph Index, /analytics, Chat RAG)     │
-│   Adapters: constants.js, gemini.js, tokenTelemetry.js, useKnowledgeBase│
+│             External MCP Clients (Claude, Cursor, IDEs, Agents)         │
+│       Streamable HTTP (/functions/v1/mcp-server · localhost:8787)       │
+│       or Local stdio Subprocess (npm run mcp:stdio -> mcp/stdio.mjs)    │
+└───────────────────────────────┬─────────────────────────────────────────┘
+                                │ Official @modelcontextprotocol/sdk (MIT)
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│           Milestone AI MCP Server (_shared/mcp/serverFactory.ts)        │
+│   9 Verified Tools · 7 Tenant-Safe Resources · 4 Workflow Prompts       │
+│   CfWorkerJsonSchemaValidator · Zod Schemas · SlidingWindowRateLimiter  │
 └───────────────┬─────────────────────────────────────────┬───────────────┘
+                │ Reuses Domain Workflows                 │
+                ▼                                         │
+┌─────────────────────────────────────────────────────────┼───────────────┐
+│                    React 19 + Vite 8 PWA Frontend       │               │
+│   Pages & Hooks (/knowledge Graph, /analytics, /settings│ MCP snippets) │
+│   Adapters: constants.js, gemini.js, tokenTelemetry.js  │               │
+└───────────────┬─────────────────────────────────────────▼───────────────┘
                 │ Supabase Auth JWT / RLS                 │ HTTPS / SSE (JWT)
                 ▼                                         ▼
 ┌──────────────────────────────┐      ┌───────────────────────────────────┐
 │  Supabase Postgres 17 (RLS)  │      │   Supabase Edge Functions (Deno)  │
 │  • profiles, user_stats      │      │   Thin HTTP / CORS / Auth Layer:  │
-│  • user_settings (+routing)  │      │   • gemini-proxy                  │
-│  • roadmaps, milestones      │      │   • chat-mentor (GraphRAG + SSE)  │
-│  • deliverables, resources   │      │   • knowledge-base (Ingest/Graph) │
-│  • chat_messages             │      │   • token-analytics               │
-│  • push/notification tables  │      │   • estimate-duration / roadmap   │
-│  • token_usage_logs          │      │   • send-push-notification        │
-│  • conversation_memory       │      └─────────────────┬─────────────────┘
-│  • knowledge_documents/chunks│                        │
-│  • knowledge_entities / rels │                        ▼
-│  • entity_chunk_mentions     │  ┌───────────────────────────────────────┐
-│  • retrieval_events          │  │ Shared Services (_shared/services/)   │
-└──────────────────────────────┘  │ • aiWorkflows.ts (GraphRAG+Token+SSE) │
+│  • user_settings (+routing)  │      │   • mcp-server (Streamable HTTP)  │
+│  • roadmaps, milestones      │      │   • gemini-proxy                  │
+│  • deliverables, resources   │      │   • chat-mentor (GraphRAG + SSE)  │
+│  • chat_messages             │      │   • knowledge-base (Ingest/Graph) │
+│  • push/notification tables  │      │   • token-analytics               │
+│  • token_usage_logs          │      │   • estimate-duration / roadmap   │
+│  • conversation_memory       │      │   • send-push-notification        │
+│  • knowledge_documents/chunks│      └─────────────────┬─────────────────┘
+│  • knowledge_entities / rels │                        │
+│  • entity_chunk_mentions     │                        ▼
+│  • retrieval_events          │  ┌───────────────────────────────────────┐
+└──────────────────────────────┘  │ Shared Services (_shared/services/)   │
+                                  │ • aiWorkflows.ts (GraphRAG+Token+SSE) │
                                   │ • ragService.ts (Ingest + Retriever)  │
                                   │ • usageLedger.ts (Logs & Memory)      │
                                   └─────────────────────┬─────────────────┘

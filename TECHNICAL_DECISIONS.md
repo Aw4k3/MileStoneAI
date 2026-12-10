@@ -109,3 +109,12 @@ All decisions below strictly satisfy the **100% Free and Open-Source Infrastruct
 - **Context:** Hosted graph databases (e.g. Neo4j Aura) introduce external network hops, dual-auth drift, or strict free-tier limits/suspensions, whereas Milestone AI already runs RLS-enforced Supabase Postgres 17.
 - **Decision:** Model canonical entities (`knowledge_entities`), directed typed edges (`knowledge_relationships`), and chunk salience mentions (`entity_chunk_mentions`) inside Postgres, indexed per user/roadmap, paired with a deterministic extractor (`graphExtractor.ts`), optional Lite LLM enrichment, and bounded recursive traversal (`traverse_knowledge_graph()` RPC + identical `traverseGraphInMemory()` BFS) up to 2–3 hops.
 - **Consequences:** Zero extra cost or infrastructure; multi-hop relational queries retrieve cross-document bridge chunks cleanly alongside `pgvector` and GIN FTS under identical user RLS isolation.
+
+---
+
+## ADR-013: Shared `@modelcontextprotocol/sdk` Server Factory Across Dual Transports (`stdio` & Web-Standard Streamable HTTP)
+
+- **Status:** Accepted (Phase 5)
+- **Context:** Milestone AI runs remote serverless endpoints on Deno v2 Edge Functions alongside local Node 24 CLI scripts (`mcp/stdio.mjs`, `mcp/http.mjs`). Duplicating tool schemas or business logic across transports causes validation and security drift, while default `Ajv` output validation relies on dynamic code generation unsupported in strict Edge isolates.
+- **Decision:** Introduce `@modelcontextprotocol/sdk` (`v1.32.2`, MIT), `zod` (`v4.6.7`, MIT), and `@cfworker/json-schema` (`v4.1.8`, MIT) behind a pure Web-Standard `createMilestoneMcpServer()` factory (`_shared/mcp/serverFactory.ts`) configured with `CfWorkerJsonSchemaValidator`. Share the Web-Standard `WebStandardStreamableHTTPServerTransport` gateway (`_shared/mcp/httpHandler.ts`) between `supabase/functions/mcp-server/index.ts` (stateless JWT Edge mode) and `mcp/http.mjs` (stateful session mode), and bind `StdioServerTransport` in `mcp/stdio.mjs` with `stderr` log routing. Import maps in `supabase/functions/deno.json` align Deno `npm:` specifiers with Node 24 modules without extra build steps.
+- **Consequences:** Desktop IDEs and remote AI agents execute identical schema-validated, tenant-isolated tools/resources/prompts without credential leakage or `eval` CSP failures.

@@ -565,6 +565,31 @@ const TECH_ENDPOINTS = [
   -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{"action": "search", "payload": {"query": "How does AuthVerifier connect to RateLimiter?"}}'`,
   },
+  {
+    name: 'Endpoint 7: Model Context Protocol (MCP) Server',
+    slug: 'mcp-server',
+    method: 'POST',
+    path: '/functions/v1/mcp-server',
+    model: '@modelcontextprotocol/sdk (Streamable HTTP + stdio CLI)',
+    temp: 'N/A',
+    responseMime: 'application/json',
+    description:
+      'Exposes 9 verified tools (chat_completion, query_knowledge_base, search_documents, retrieve_document, summarize_content, analyze_text, get_model_information, get_token_usage, get_available_capabilities), 7 resources, and 4 reusable prompts with JWT + RLS isolation and per-user sliding-window rate limits.',
+    response: {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        protocolVersion: '2025-03-26',
+        serverInfo: { name: 'milestone-ai-mcp', version: '1.5.0' },
+        capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} },
+      },
+    },
+    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/mcp-server \\
+  -H "Content-Type: application/json" \\
+  -H "Accept: application/json, text/event-stream" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
+  },
 ];
 
 const TEAM_MEMBERS = [

@@ -19,6 +19,8 @@ import {
   Smartphone,
   Cpu,
   BarChart3,
+  Terminal,
+  Copy,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
 import Modal from '../components/common/Modal';
@@ -31,6 +33,7 @@ import { useRoadmaps } from '../hooks/useRoadmaps';
 import { useStats } from '../hooks/useStats';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { MENTOR_PERSONAS, PACING_OPTIONS } from '../lib/constants';
+import { supabaseUrl } from '../lib/supabase';
 
 const NOTIFICATION_EVENTS = [
   { key: 'milestone_completed', label: 'Milestone verified' },
@@ -87,11 +90,51 @@ export default function SettingsPage() {
   } = usePushNotifications();
 
   const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedMcpKey, setCopiedMcpKey] = useState('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirmationInput, setDeleteConfirmationInput] = useState('');
   const [isWiping, setIsWiping] = useState(false);
   const [wipeError, setWipeError] = useState('');
   const [dataWiped, setDataWiped] = useState(false);
+
+  const handleCopyMcpSnippet = (key, text) => {
+    navigator.clipboard?.writeText(text)?.catch(() => {});
+    setCopiedMcpKey(key);
+    setTimeout(() => setCopiedMcpKey(''), 1800);
+  };
+
+  const mcpRemoteUrl = `${supabaseUrl || 'https://<project-ref>.supabase.co'}/functions/v1/mcp-server`;
+  const mcpStdioConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'milestone-ai': {
+          command: 'node',
+          args: ['mcp/stdio.mjs'],
+          cwd: '/path/to/MilestoneAI',
+          env: {
+            SUPABASE_URL: supabaseUrl || 'https://<project-ref>.supabase.co',
+            MILESTONE_USER_JWT: '<YOUR_SUPABASE_ACCESS_TOKEN>',
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+  const mcpHttpConfig = JSON.stringify(
+    {
+      mcpServers: {
+        'milestone-ai-remote': {
+          url: mcpRemoteUrl,
+          headers: {
+            Authorization: 'Bearer <YOUR_SUPABASE_ACCESS_TOKEN>',
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
 
   const triggerSaveNotification = () => {
     setSavedNotice(true);
@@ -646,6 +689,84 @@ export default function SettingsPage() {
               Export JSON backup
             </button>
           </div>
+        </div>
+
+        {/* 4b. MCP Server & External Client Connectivity */}
+        <div className="p-5 sm:p-6 rounded-xl bg-[#11141c] border border-white/[0.08] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Terminal className="w-4 h-4 text-[#7a8296] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <div>
+                <h2 className="text-sm font-medium text-[#eef0f5]">
+                  MCP server &amp; external clients
+                </h2>
+                <p className="text-xs text-[#7a8296]">
+                  Connect desktop IDEs or agents via official `@modelcontextprotocol/sdk` (9 tools · 7 resources · 4 prompts)
+                </p>
+              </div>
+            </div>
+            <Link to="/docs" className="btn-secondary text-xs h-8 px-3 self-start sm:self-auto shrink-0">
+              View MCP spec
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#eef0f5] font-mono">
+                  Streamable HTTP (Remote)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyMcpSnippet('http', mcpHttpConfig)}
+                  className="text-[11px] font-mono text-blue-400 hover:text-blue-300 flex items-center gap-1"
+                >
+                  {copiedMcpKey === 'http' ? (
+                    <>
+                      <Check className="w-3 h-3" strokeWidth={1.5} /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" strokeWidth={1.5} /> Copy JSON
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="text-[11px] font-mono text-[#a3a9b8] overflow-x-auto leading-relaxed">
+                {mcpHttpConfig}
+              </pre>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#eef0f5] font-mono">
+                  Local stdio CLI (npm run mcp:stdio)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyMcpSnippet('stdio', mcpStdioConfig)}
+                  className="text-[11px] font-mono text-blue-400 hover:text-blue-300 flex items-center gap-1"
+                >
+                  {copiedMcpKey === 'stdio' ? (
+                    <>
+                      <Check className="w-3 h-3" strokeWidth={1.5} /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" strokeWidth={1.5} /> Copy JSON
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="text-[11px] font-mono text-[#a3a9b8] overflow-x-auto leading-relaxed">
+                {mcpStdioConfig}
+              </pre>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[#7a8296] leading-relaxed">
+            Every tool &amp; resource validates input schemas via Zod and isolates tenant records using Supabase JWT + Postgres RLS. Server API keys are never returned to MCP clients.
+          </p>
         </div>
 
         {/* 5. Danger Zone */}

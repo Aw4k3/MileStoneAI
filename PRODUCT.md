@@ -26,6 +26,7 @@ Web and desktop browsers (plus PWA mobile/tablet), typically during active study
 - 3-Question Micro-Quiz gate required to verify mastery before milestone completion.
 - Context-aware streaming AI mentor chat with persona switching, active milestone context injection, rolling conversation memory compression, and cited RAG grounding.
 - Adaptive Hybrid & GraphRAG knowledge base (`/knowledge`) supporting multi-strategy ingestion, `pgvector` 768-dim + Postgres FTS hybrid search, and multi-hop entity/relationship traversal across documents.
+- Official Model Context Protocol (`@modelcontextprotocol/sdk`) server exposing 9 verified tools, 7 resources, and 4 workflow prompts over Streamable HTTP (`/functions/v1/mcp-server`) and local `stdio` CLI (`npm run mcp:stdio`).
 - Complexity-aware model routing (`Auto`, `Eco`, `Balanced`, `Pro`) and `/analytics` Token Optimization Dashboard comparing optimized runs against unoptimized baselines.
 - 1-click adaptive rebalance schedule.
 - Multi-format data export (Markdown, iCalendar, JSON).

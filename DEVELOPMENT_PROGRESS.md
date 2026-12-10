@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 4 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 5 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -67,16 +67,26 @@ Updated: **Phase 4 Complete** (`100% Free & Open-Source Stack`)
   - Added Edge `graph` action on `knowledge-base`, updated `/knowledge` (`KnowledgeBasePage.jsx` + `useKnowledgeBase.js`) with a live Knowledge Graph index and reasoning path inspector, and added graph path indicators to `ChatPage.jsx`.
 - **Verification:** `18` Vitest test files (`42` tests) passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly.
 
+### Phase 5: Official MCP Server (Streamable HTTP & stdio CLI)
+- **Official Free/OSS SDK Stack (`package.json`, `supabase/functions/deno.json`):**
+  - Added `@modelcontextprotocol/sdk` (`1.32.2`, MIT), `zod` (`4.6.7`, MIT), and `@cfworker/json-schema` (`4.1.8`, MIT) alongside `@types/node` (MIT dev dependency) compatible with Node 24, Vitest, and Deno 2 Edge Functions.
+- **MCP Server Factory, Transports & Security (`_shared/mcp/`, `mcp/`, `supabase/functions/mcp-server/`):**
+  - `serverFactory.ts` + `rateLimiter.ts`: Exposes **9 verified tools** (`get_available_capabilities`, `get_model_information`, `analyze_text`, `get_token_usage`, `search_documents`, `retrieve_document`, `query_knowledge_base`, `summarize_content`, `chat_completion`), **7 safe tenant-scoped resources** (including `milestone://knowledge/document/{documentId}` `ResourceTemplate` with listing + completion), and **4 reusable prompts** (`analyze_document`, `research_assistant`, `summarize_material`, `knowledge_base_qa`).
+  - `httpHandler.ts` + `supabase/functions/mcp-server/index.ts` + `mcp/http.mjs`: Dual Streamable HTTP adapters (stateless Supabase JWT Edge Function + stateful local Node server) with CORS, `256 KB` payload limits (`413`), sliding-window per-user rate limits (`429` with `Retry-After`), session ownership checks (`403`), and zero secret leakage.
+  - `mcp/stdio.mjs` + `mcp/localRuntime.mjs`: Desktop-compatible `StdioServerTransport` CLI (`npm run mcp:stdio`) with strict `stderr` logging so `stdout` stays clean JSON-RPC, supporting `MILESTONE_USER_JWT` Supabase RLS or offline deterministic mode.
+- **UI & Documentation (`SettingsPage.jsx`, `DocsPage.jsx`, `docs/MCP_SERVER.md`):**
+  - Added copyable Streamable HTTP and `stdio` MCP client snippets (`mcpServers` JSON) to `SettingsPage.jsx`, Endpoint 7 reference to `DocsPage.jsx`, and full protocol documentation in `docs/MCP_SERVER.md`.
+- **Verification:** Connected real external `@modelcontextprotocol/sdk/client` instances (`StreamableHTTPClientTransport` and live subprocess `StdioClientTransport`) in `tests/mcp/mcpServer.test.ts` and `tests/mcp/mcpStdioE2E.test.ts` (`20` test files, `46` tests passing, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly).
+
 ---
 
 ## In Progress
-- None (Phase 4 verification complete; ready to proceed to Phase 5).
+- None (Phase 5 verification complete; ready to proceed to Phase 6).
 
 ---
 
 ## Pending Roadmap
 
-- [ ] **Phase 5:** MCP Server (official `@modelcontextprotocol/sdk` Tools, Resources, Prompts over both stateless Streamable HTTP and local `stdio` CLI)
 - [ ] **Phase 6:** MCP Client & Controlled Agent Loop (server-side MCP registry + discovery, trust/confirmation gates, bounded iteration tool orchestration + UI traces)
 - [ ] **Phase 7:** Observability, Evaluation Dataset & Benchmarks (Recall@K / MRR / nDCG / faithfulness / token savings dashboard with non-fabricated benchmarks)
 - [ ] **Phase 8:** Security Hardening & Production Deployment Verification (tighten legacy `anon` SQL grants, SSRF/injection verification, live deploy)

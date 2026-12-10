@@ -13,10 +13,11 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "skipLibCheck": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"]
   },
   "include": [
     "supabase/functions/_shared/core/**/*.ts",
+    "supabase/functions/_shared/mcp/**/*.ts",
     "supabase/functions/_shared/services/**/*.ts",
     "tests/**/*.ts"
   ]
