@@ -3,7 +3,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import {
   Presentation,
   Activity,
@@ -687,10 +687,34 @@ const TEAM_MEMBERS = [
 
 export default function DocsPage() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('pitch');
+  const prefersReducedMotion = useReducedMotion();
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false,
+  );
+  const [{ activeTab, tabDirection, switchCount }, setTabState] = useState({
+    activeTab: 'pitch',
+    tabDirection: 1,
+    switchCount: 0,
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+  const [hasSwitchedSlide, setHasSwitchedSlide] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (event) => setIsMobileViewport(event.matches);
+    setIsMobileViewport(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
 
   const [isPinging, setIsPinging] = useState(false);
   const [probeResult, setProbeResult] = useState(null);
@@ -698,10 +722,25 @@ export default function DocsPage() {
   const currentSlide = PITCH_SLIDES[currentSlideIndex];
   const activeTabMeta = DOCS_TABS.find((tab) => tab.id === activeTab) || DOCS_TABS[0];
   const ActiveTabIcon = activeTabMeta.icon;
+  const motionEase = [0.16, 1, 0.3, 1];
 
   const handleSelectTab = (tabId) => {
-    setActiveTab(tabId);
+    setTabState((prev) => {
+      const prevIdx = DOCS_TABS.findIndex((tab) => tab.id === prev.activeTab);
+      const nextIdx = DOCS_TABS.findIndex((tab) => tab.id === tabId);
+      if (nextIdx === -1 || nextIdx === prevIdx) return prev;
+      return {
+        activeTab: tabId,
+        tabDirection: nextIdx > prevIdx ? 1 : -1,
+        switchCount: prev.switchCount + 1,
+      };
+    });
     setMobileMenuOpen(false);
+  };
+
+  const selectSlide = (nextOrUpdater) => {
+    setHasSwitchedSlide(true);
+    setCurrentSlideIndex(nextOrUpdater);
   };
 
   useEffect(() => {
@@ -716,9 +755,9 @@ export default function DocsPage() {
         return;
       }
       if (e.key === 'ArrowRight') {
-        setCurrentSlideIndex((prev) => (prev < PITCH_SLIDES.length - 1 ? prev + 1 : prev));
+        selectSlide((prev) => (prev < PITCH_SLIDES.length - 1 ? prev + 1 : prev));
       } else if (e.key === 'ArrowLeft') {
-        setCurrentSlideIndex((prev) => (prev > 0 ? prev - 1 : prev));
+        selectSlide((prev) => (prev > 0 ? prev - 1 : prev));
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -783,6 +822,132 @@ export default function DocsPage() {
     setTimeout(() => setCopiedKey(''), 2000);
   };
 
+  const MotionSpan = prefersReducedMotion ? 'span' : motion.span;
+  const tapScaleProps = (scale) => (prefersReducedMotion ? {} : { whileTap: { scale } });
+  const sectionTransitionClass =
+    prefersReducedMotion || switchCount === 0
+      ? ''
+      : tabDirection >= 0
+        ? 'docs-enter-next'
+        : 'docs-enter-prev';
+  const slideTransitionClass = prefersReducedMotion || !hasSwitchedSlide ? '' : 'docs-slide-enter';
+
+  const desktopTabList = (
+    <div
+      className="hidden md:flex items-center seg-track text-xs font-mono shrink-0"
+      role="tablist"
+      aria-label="Documentation sections"
+    >
+      {DOCS_TABS.map((tab) => {
+        const Icon = tab.icon;
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => handleSelectTab(tab.id)}
+            className={`relative flex items-center gap-1.5 md:px-2.5 lg:px-3 h-7 font-medium rounded-[0.375rem] whitespace-nowrap transition-colors ${
+              active
+                ? 'text-[var(--tab-active-fg)]'
+                : 'text-[var(--tab-idle-fg)] hover:text-[var(--tab-active-fg)]'
+            }`}
+          >
+            {active && (
+              <MotionSpan
+                {...(prefersReducedMotion
+                  ? {}
+                  : {
+                      layoutId: 'docs-active-tab-pill',
+                      transition: { duration: 0.22, ease: motionEase },
+                    })}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[0.375rem] bg-[var(--tab-active-bg)] border border-white/[0.08]"
+              />
+            )}
+            <MotionSpan {...tapScaleProps(0.97)} className="relative z-10 flex items-center gap-1.5">
+              <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+              <span className="md:inline lg:hidden">{tab.short}</span>
+              <span className="hidden lg:inline">{tab.label}</span>
+            </MotionSpan>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const mobileTabGrid = (
+    <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Documentation sections">
+      {DOCS_TABS.map((tab) => {
+        const Icon = tab.icon;
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => handleSelectTab(tab.id)}
+            className={`relative flex items-center gap-2 h-10 px-3 rounded-lg border text-xs font-medium text-left transition-colors ${
+              active
+                ? 'border-blue-500/40 text-[#eef0f5]'
+                : 'bg-[#11141c] border-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/[0.16]'
+            }`}
+          >
+            {active && (
+              <MotionSpan
+                {...(prefersReducedMotion
+                  ? {}
+                  : {
+                      layoutId: 'docs-mobile-active-pill',
+                      transition: { duration: 0.18, ease: motionEase },
+                    })}
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[0.45rem] bg-[#1a1e28]"
+              />
+            )}
+            <MotionSpan
+              {...tapScaleProps(0.96)}
+              className="relative z-10 flex items-center gap-2 min-w-0 w-full"
+            >
+              <Icon
+                className={`w-4 h-4 shrink-0 ${active ? 'text-blue-400' : 'text-[#7a8296]'}`}
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="truncate">{tab.label}</span>
+            </MotionSpan>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const mobileMenuBody = (
+    <div className="max-w-6xl mx-auto space-y-2">
+      {prefersReducedMotion ? (
+        mobileTabGrid
+      ) : (
+        <LayoutGroup id="docs-mobile-nav-tabs">{mobileTabGrid}</LayoutGroup>
+      )}
+
+      <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#7a8296]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" />
+          <span>Milestone AI · v1.2</span>
+        </div>
+        <Link
+          to="/dashboard"
+          onClick={() => setMobileMenuOpen(false)}
+          className="btn-secondary text-xs h-9 px-3.5 whitespace-nowrap"
+        >
+          Enter app <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+        </Link>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-[#0b0d14] text-[#eef0f5] overflow-x-clip">
       {/* Docs Top Header */}
@@ -802,33 +967,12 @@ export default function DocsPage() {
             </div>
           </div>
 
-          {/* Desktop Section Tabs (unchanged on md+ viewports) */}
-          <div
-            className="hidden md:flex items-center seg-track text-xs font-mono shrink-0"
-            role="tablist"
-            aria-label="Documentation sections"
-          >
-            {DOCS_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleSelectTab(tab.id)}
-                  className={`flex items-center gap-1.5 md:px-2.5 lg:px-3 h-7 font-medium seg-tab whitespace-nowrap ${
-                    active ? 'seg-tab-active' : ''
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                  <span className="md:inline lg:hidden">{tab.short}</span>
-                  <span className="hidden lg:inline">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Desktop Section Tabs (shared animated indicator across md+ viewports) */}
+          {prefersReducedMotion ? (
+            desktopTabList
+          ) : (
+            <LayoutGroup id="docs-nav-tabs">{desktopTabList}</LayoutGroup>
+          )}
 
           <div className="flex items-center gap-2 shrink-0">
             <Link
@@ -844,75 +988,72 @@ export default function DocsPage() {
               aria-expanded={mobileMenuOpen}
               aria-controls="docs-mobile-menu"
               aria-label={mobileMenuOpen ? 'Close documentation menu' : 'Open documentation menu'}
-              className="md:hidden inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#11141c] border border-white/[0.1] text-xs font-medium text-[#eef0f5] hover:bg-[#1a1e28] focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors shrink-0"
+              className="md:hidden inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#11141c] border border-white/[0.1] text-xs font-medium text-[#eef0f5] hover:bg-[#1a1e28] focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors shrink-0 overflow-hidden"
             >
-              <ActiveTabIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-mono">{activeTabMeta.short}</span>
-              {mobileMenuOpen ? (
-                <X className="w-4 h-4 text-[#a3a9b8] shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              ) : (
-                <Menu className="w-4 h-4 text-[#a3a9b8] shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              )}
+              <MotionSpan
+                {...tapScaleProps(0.95)}
+                className="inline-flex items-center gap-1.5"
+              >
+                {prefersReducedMotion || !isMobileViewport ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <ActiveTabIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                    <span className="font-mono">{activeTabMeta.short}</span>
+                  </span>
+                ) : (
+                  <motion.span
+                    key={activeTab}
+                    initial={{ opacity: 0.4, y: tabDirection * 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.18, ease: motionEase }}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <ActiveTabIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                    <span className="font-mono">{activeTabMeta.short}</span>
+                  </motion.span>
+                )}
+                {mobileMenuOpen ? (
+                  <X className="w-4 h-4 text-[#a3a9b8] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <Menu className="w-4 h-4 text-[#a3a9b8] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                )}
+              </MotionSpan>
             </button>
           </div>
         </div>
 
         {/* Mobile / PWA Collapsible Navigation Panel (renders in flow inside sticky header) */}
-        {mobileMenuOpen && (
-          <nav
-            id="docs-mobile-menu"
-            aria-label="Mobile documentation navigation"
-            className="md:hidden border-t border-white/[0.08] bg-[#0b0d14]/95 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-3.5rem)] overflow-y-auto"
-          >
-            <div className="max-w-6xl mx-auto space-y-2">
-              <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Documentation sections">
-                {DOCS_TABS.map((tab) => {
-                  const Icon = tab.icon;
-                  const active = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => handleSelectTab(tab.id)}
-                      className={`flex items-center gap-2 h-10 px-3 rounded-lg border text-xs font-medium text-left transition-colors ${
-                        active
-                          ? 'bg-[#1a1e28] border-blue-500/40 text-[#eef0f5]'
-                          : 'bg-[#11141c] border-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/[0.16]'
-                      }`}
-                    >
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${active ? 'text-blue-400' : 'text-[#7a8296]'}`}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#7a8296]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" />
-                  <span>Milestone AI · v1.2</span>
-                </div>
-                <Link
-                  to="/dashboard"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="btn-secondary text-xs h-9 px-3.5 whitespace-nowrap"
-                >
-                  Enter app <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                </Link>
-              </div>
-            </div>
-          </nav>
+        {prefersReducedMotion ? (
+          mobileMenuOpen && (
+            <nav
+              id="docs-mobile-menu"
+              aria-label="Mobile documentation navigation"
+              className="md:hidden border-t border-white/[0.08] bg-[#0b0d14]/95 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-3.5rem)] overflow-y-auto"
+            >
+              {mobileMenuBody}
+            </nav>
+          )
+        ) : (
+          <AnimatePresence initial={false}>
+            {mobileMenuOpen && (
+              <motion.nav
+                id="docs-mobile-menu"
+                aria-label="Mobile documentation navigation"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: motionEase } }}
+                transition={{ duration: 0.18, ease: motionEase }}
+                className="md:hidden border-t border-white/[0.08] bg-[#0b0d14]/95 px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-3.5rem)] overflow-y-auto"
+              >
+                {mobileMenuBody}
+              </motion.nav>
+            )}
+          </AnimatePresence>
         )}
       </header>
 
       {/* Main */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 min-w-0">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 min-w-0 overflow-x-clip">
+        <div key={activeTab} className={`min-w-0 max-w-full ${sectionTransitionClass}`.trim()}>
         {/* VIEW 1: PITCH DECK */}
         {activeTab === 'pitch' && (
           <div className="space-y-6">
@@ -929,7 +1070,7 @@ export default function DocsPage() {
                 <button
                   type="button"
                   disabled={currentSlideIndex === 0}
-                  onClick={() => setCurrentSlideIndex((i) => Math.max(0, i - 1))}
+                  onClick={() => selectSlide((i) => Math.max(0, i - 1))}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-[#a3a9b8] hover:text-[#eef0f5] bg-[#1a1e28] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                   title="Previous slide (Left arrow)"
                 >
@@ -943,7 +1084,7 @@ export default function DocsPage() {
                       type="button"
                       role="tab"
                       aria-selected={idx === currentSlideIndex}
-                      onClick={() => setCurrentSlideIndex(idx)}
+                      onClick={() => selectSlide(idx)}
                       className={`h-1.5 rounded-full transition-colors ${
                         idx === currentSlideIndex ? 'w-5 bg-blue-500' : 'w-1.5 bg-white/15 hover:bg-white/30'
                       }`}
@@ -955,7 +1096,7 @@ export default function DocsPage() {
                 <button
                   type="button"
                   disabled={currentSlideIndex === PITCH_SLIDES.length - 1}
-                  onClick={() => setCurrentSlideIndex((i) => Math.min(PITCH_SLIDES.length - 1, i + 1))}
+                  onClick={() => selectSlide((i) => Math.min(PITCH_SLIDES.length - 1, i + 1))}
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-[#a3a9b8] hover:text-[#eef0f5] bg-[#1a1e28] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                   title="Next slide (Right arrow or Space)"
                 >
@@ -973,12 +1114,9 @@ export default function DocsPage() {
               </div>
             </div>
 
-            <motion.div
+            <div
               key={currentSlide.id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="p-4 sm:p-10 rounded-2xl bg-[#11141c] border border-white/[0.1] min-h-[380px] sm:min-h-[400px] min-w-0 max-w-full flex flex-col justify-between"
+              className={`p-4 sm:p-10 rounded-2xl bg-[#11141c] border border-white/[0.1] min-h-[380px] sm:min-h-[400px] min-w-0 max-w-full flex flex-col justify-between ${slideTransitionClass}`.trim()}
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 mb-5">
@@ -1010,7 +1148,7 @@ export default function DocsPage() {
                 <span>Milestone AI · Architecture pitch deck</span>
                 <span>Use arrow keys to navigate</span>
               </div>
-            </motion.div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
               <div className="card space-y-1">
@@ -1388,6 +1526,7 @@ export default function DocsPage() {
             </div>
           </div>
         )}
+        </div>
       </main>
 
       {/* Footer */}
