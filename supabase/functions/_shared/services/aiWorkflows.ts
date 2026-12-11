@@ -253,6 +253,9 @@ async function logTaskTelemetry(
     modelUsed: string;
     usage: TokenUsageBreakdown;
     latencyMs: number;
+    status?: 'success' | 'error' | 'partial';
+    retryCount?: number;
+    errorMessage?: string;
     optimization: WorkflowOptimizationMeta;
   }
 ) {
@@ -268,6 +271,9 @@ async function logTaskTelemetry(
       provider: deps.provider.id,
       usage: params.usage,
       latencyMs: params.latencyMs,
+      status: params.status,
+      retryCount: params.retryCount,
+      errorMessage: params.errorMessage,
       optimizationMetadata: params.optimization as unknown as Record<string, unknown>,
     },
     deps.logger
@@ -391,6 +397,7 @@ export async function generateTitleWorkflow(deps: WorkflowDeps, rawPayload: unkn
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -465,6 +472,7 @@ JSON: {"titles":["Title 1","Title 2","Title 3","Title 4"]}`;
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -518,6 +526,7 @@ export async function estimatePathwayDurationWorkflow(deps: WorkflowDeps, rawPay
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -588,6 +597,7 @@ JSON: {"recommended_months":3,"recommended_pacing":"weekly","recommended_milesto
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -662,6 +672,7 @@ JSON: {"overview":{"ai_title":"<=4 words","goal_summary":"string","estimated_dur
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -725,6 +736,7 @@ JSON schema: {"title":"string","goal_summary":"string","key_outcomes":["string"]
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -974,6 +986,7 @@ export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown
   let modelUsed = '';
   let rawUsage: TokenUsageBreakdown;
   let latencyMs = 0;
+  let retryCount = 0;
   let agentSummary: AgentExecutionSummary | undefined;
 
   if (agentPlan.invoke && agentPlan.registry) {
@@ -1016,6 +1029,7 @@ export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown
     modelUsed = res.modelUsed;
     rawUsage = res.usage;
     latencyMs = res.latencyMs;
+    retryCount = res.attemptErrors.length;
   }
 
   const { usage, optimization } = buildFinalizedUsageAndMeta(
@@ -1030,6 +1044,7 @@ export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown
     modelUsed,
     usage,
     latencyMs,
+    retryCount,
     optimization,
   });
 
@@ -1118,6 +1133,7 @@ export async function microQuizWorkflow(deps: WorkflowDeps, rawPayload: unknown)
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -1184,6 +1200,7 @@ JSON: {"message":"Brief schedule summary","adjusted_milestones":[{"id":"exact-id
     modelUsed: res.modelUsed,
     usage,
     latencyMs: res.latencyMs,
+    retryCount: res.attemptErrors.length,
     optimization,
   });
 
@@ -1352,9 +1369,30 @@ export async function createMentorSseStream(
             agentSummary,
           });
         } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
           effectiveDeps.logger?.warn('agent_mentor_stream_error', {
             userId: effectiveDeps.userId,
-            error: err instanceof Error ? err.message : String(err),
+            error: errMsg,
+          });
+          const errRawUsage: TokenUsageBreakdown = {
+            inputTokens: prepared.optResult.breakdown.inputTokens,
+            outputTokens: 0,
+            cachedInputTokens: 0,
+            thoughtsTokens: 0,
+            totalTokens: prepared.optResult.breakdown.inputTokens,
+            source: 'estimated',
+            estimatedCostUsd: 0,
+          };
+          const errFinal = buildFinalizedUsageAndMeta(errRawUsage, prepared);
+          await logTaskTelemetry(effectiveDeps, {
+            action: 'mentor_chat',
+            roadmapId: prepared.roadmapId,
+            modelUsed: selection.primaryModel,
+            usage: errFinal.usage,
+            latencyMs: Date.now() - startedAt,
+            status: 'error',
+            errorMessage: errMsg,
+            optimization: errFinal.optimization,
           });
           if (!closed) {
             try {
@@ -1486,9 +1524,30 @@ export async function createMentorSseStream(
             return;
           }
         } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
           deps.logger?.warn('mentor_stream_interrupted', {
             userId: effectiveDeps.userId,
-            error: err instanceof Error ? err.message : String(err),
+            error: errMsg,
+          });
+          const errRawUsage: TokenUsageBreakdown = lastUsage ?? {
+            inputTokens: prepared.optResult.breakdown.inputTokens,
+            outputTokens: 0,
+            cachedInputTokens: 0,
+            thoughtsTokens: 0,
+            totalTokens: prepared.optResult.breakdown.inputTokens,
+            source: 'estimated',
+            estimatedCostUsd: 0,
+          };
+          const errFinal = buildFinalizedUsageAndMeta(errRawUsage, prepared);
+          await logTaskTelemetry(effectiveDeps, {
+            action: 'mentor_chat',
+            roadmapId: prepared.roadmapId,
+            modelUsed,
+            usage: errFinal.usage,
+            latencyMs: Date.now() - startedAt,
+            status: 'partial',
+            errorMessage: errMsg,
+            optimization: errFinal.optimization,
           });
           if (!closed) {
             try {

@@ -22,6 +22,8 @@ export function recordLocalTelemetry({
   usage,
   optimization = {},
   latencyMs = 0,
+  status = 'success',
+  retryCount = 0,
 }) {
   if (typeof localStorage === 'undefined' || !usage) return null;
   try {
@@ -52,6 +54,8 @@ export function recordLocalTelemetry({
       tokens_saved: Math.max(0, Math.round(Number(usage.estimatedSavedTokens) || 0)),
       estimated_cost_usd: Number(usage.estimatedCostUsd) || 0,
       latency_ms: Math.max(0, Math.round(Number(latencyMs) || 0)),
+      status: status === 'error' || status === 'partial' ? status : 'success',
+      retry_count: Math.max(0, Math.round(Number(retryCount) || 0)),
       optimization_metadata: optimization || {},
     };
 

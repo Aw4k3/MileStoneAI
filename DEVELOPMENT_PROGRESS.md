@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 6 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 7 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -92,15 +92,28 @@ Updated: **Phase 6 Complete** (`100% Free & Open-Source Stack`)
   - Added External MCP Server management panel & audit execution viewer in Settings (`/settings`), live status indicator + interactive **Approve & Run Tool / Deny Tool** confirmation cards + expandable step-by-step agent traces in Mentor Chat (`/roadmap/:id/chat`), Endpoint 8 documentation in `/docs`, and `docs/MCP_CLIENT_AGENT.md`.
 - **Verification:** Added `tests/mcp/mcpClientDiscovery.test.ts` and `tests/agent/agentOrchestrator.test.ts` (`22` test files, `55` tests passing, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly).
 
+### Phase 7: Observability, Evaluation Dataset & Reproducible Benchmarks
+- **Database Schema (`supabase/migrations/20261211040000_observability_benchmarks.sql`):**
+  - Extended `public.token_usage_logs` with `status` (`success | error | partial`), `retry_count`, and `error_message` (paired with legacy-column fallback in `recordTokenUsage` and updated user wipe in `useSettings.js`).
+  - Added `public.evaluation_runs` persisting reproducible baseline-vs-optimized JSON snapshots under owner RLS + `REVOKE ALL FROM anon, PUBLIC`.
+- **IR Metrics & Deterministic Evaluation Harness (`supabase/functions/_shared/core/evaluation/`):**
+  - `metrics.ts`: `computeRecallAtK`, `computeMrr`, `computeNdcgAtK`, `evaluateCitationCoverage` (validates `[n]` syntax & catches hallucinated citations on insufficient evidence), and `evaluateAnswerFaithfulness` (fact recall, forbidden claim traps, extractive term grounding).
+  - `dataset.ts` & `runner.ts`: Repeatable `v1.0.0` dataset (`5` documents, `7` queries across basic factual, exact symbol `ERR_TOKEN_BUDGET_EXCEEDED`, policy `SEC-104`, multi-doc synthesis, multi-hop GraphRAG `JwtVerifier -> RevocationList -> QuotaThrottle`, ambiguous query, and strict Mars insufficient-evidence abstention) + `4` Controlled Agent / MCP trust-gate scenarios + `4` Token optimization benchmarks.
+  - Measured results (`npm run evaluate`): Adaptive Hybrid+GraphRAG achieved `meanRecallAt3 = 1.0`, `meanMrr = 1.0`, `meanNdcgAt3 = 1.0`, `100%` citation coverage, **`100%` faithfulness** (vs. `66.7%` Naive Fixed-Vector Baseline, **`+33.3%`** lift), **`100%` abstention accuracy** (vs. `0%` Baseline, **`+100%`** lift), and `100%` GraphRAG multi-hop path discovery (`6` paths), alongside `4/4` (`100%`) agent trust-gate passes and `44.8%` token savings (`benchmark.ts`).
+- **Observability Aggregation, Edge API & `/analytics` Dashboard:**
+  - Created `supabase/functions/_shared/services/observabilityService.ts` (`aggregateRetrievalAnalytics`, `aggregateAgentObservability`, `buildPlatformObservabilityBundle`, `persistEvaluationRun`), wired `retry_count` & stream interruption/error logging in `aiWorkflows.ts`, and upgraded `token-analytics` (`observability`, `evaluate`, `summary`, `benchmark`).
+  - Upgraded `/analytics` (`TokenAnalyticsPage.jsx` + `useTokenAnalytics.js`) into a 4-tab workbench (**LLM & Tokens**, **Retrieval & GraphRAG**, **Agent & MCP Health**, **Evaluation Suite** with interactive **Run full evaluation** runner) and added [docs/OBSERVABILITY_BENCHMARKS.md](docs/OBSERVABILITY_BENCHMARKS.md) + `DocsPage.jsx` sync.
+- **Verification:** Added `tests/core/evaluationMetrics.test.ts`, `tests/services/observability.test.ts`, and `tests/services/evaluationRunner.test.ts` (`25` test files, `63` tests passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors across `115` files, `vite build` passing cleanly).
+
 ---
 
 ## In Progress
-- None (Phase 6 verification complete; ready to proceed to Phase 7).
+- None (Phase 7 verification complete; ready to proceed to Phase 8).
 
 ---
 
 ## Pending Roadmap
 
-- [ ] **Phase 7:** Observability, Evaluation Dataset & Benchmarks (Recall@K / MRR / nDCG / faithfulness / token savings dashboard with non-fabricated benchmarks)
+- [x] **Phase 7:** Observability, Evaluation Dataset & Benchmarks (Recall@K / MRR / nDCG / faithfulness / token savings dashboard with non-fabricated benchmarks)
 - [ ] **Phase 8:** Security Hardening & Production Deployment Verification (tighten legacy `anon` SQL grants, SSRF/injection verification, live deploy)
 - [ ] **Phase 9:** Synchronized Documentation, GitHub Polish & CloudCamp Bangladesh Presentation Package

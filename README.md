@@ -40,10 +40,10 @@
 - **Pedagogical Personas**: Switch between Socratic Tutor, Strict Code Coach, and Supportive Peer.
 - **Domain Guardrails**: Guardrailed against prompt injection and curriculum derailment to keep learners focused on their targets.
 
-### 4. Token Optimization & Analytics Dashboard (`/analytics`)
-- **Configurable Model Routing**: Choose `Auto` (complexity-aware), `Eco` (Flash-Lite first), `Balanced` (Flash), or `Pro` routing strategies in Settings with automatic free-tier failover.
-- **Full Token Telemetry**: Tracks provider-reported `usageMetadata` (input, output, cached, thoughts) alongside fallback tokenizer estimates in Postgres `token_usage_logs`.
-- **Baseline Benchmarks**: Built-in reproducible baseline-vs-optimized benchmark suite measuring token savings alongside 100% critical constraint retention.
+### 4. Platform Observability & Evaluation Dashboard (`/analytics`)
+- **Unified Telemetry:** Tracks actual Gemini `usageMetadata` vs tokenizer estimates, model retries/errors (`token_usage_logs`), Adaptive RAG strategy distribution, confidence & citation coverage (`retrieval_events`), and internal + external MCP tool health (`agent_tool_executions`).
+- **Configurable Model Routing:** Choose `Auto` (complexity-aware), `Eco` (Flash-Lite first), `Balanced` (Flash), or `Pro` routing strategies in Settings with automatic free-tier failover.
+- **Reproducible Benchmarks (`npm run evaluate`):** Interactive offline evaluation workbench comparing Naive Fixed-Vector Baseline vs. Adaptive Hybrid + GraphRAG (`Recall@3`, `MRR`, `nDCG@3`, `100%` faithfulness vs `66.7%` baseline, `100%` abstention accuracy vs `0%` baseline), Agent trust-gate checks (`4/4` pass), and `44.8%` token optimization savings ([docs/OBSERVABILITY_BENCHMARKS.md](docs/OBSERVABILITY_BENCHMARKS.md)).
 
 ### 5. Adaptive Hybrid RAG & GraphRAG Knowledge Base (`/knowledge`)
 - **Multi-Strategy Ingestion**: Ingest Markdown, code, plain text, JSON, or CSV with SHA-256 deduplication, version increments, and 4 chunking strategies (`structure_aware`, `semantic`, `recursive`, `fixed_overlap`).
@@ -123,7 +123,7 @@ VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 
 ### 4. Database Setup
 1. In your [Supabase Dashboard](https://supabase.com), open the **SQL Editor**.
-2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211030000_mcp_client_agent.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, Postgres knowledge graph traversal, and external MCP client connections/audit traces under Row Level Security (RLS).
+2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211040000_observability_benchmarks.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, Postgres knowledge graph traversal, external MCP client connections/audit traces, and evaluation history under Row Level Security (RLS).
 
 ### 5. Supabase Edge Functions (Optional for local dev, recommended for production)
 Deploy the Deno edge functions to your Supabase project:
@@ -168,6 +168,9 @@ npm run preview
 # Run official Milestone AI MCP Server locally (stdio or Streamable HTTP)
 npm run mcp:stdio
 npm run mcp:http
+
+# Run reproducible Phase 7 IR / GraphRAG / Agent / Token Optimization evaluation suite
+npm run evaluate
 ```
 
 ---

@@ -99,6 +99,7 @@ export function useSettings() {
       supabase.from('knowledge_relationships').delete().eq('user_id', user.id),
       supabase.from('knowledge_entities').delete().eq('user_id', user.id),
       supabase.from('knowledge_documents').delete().eq('user_id', user.id),
+      supabase.from('evaluation_runs').delete().eq('user_id', user.id),
       supabase.from('retrieval_events').delete().eq('user_id', user.id),
       supabase.from('token_usage_logs').delete().eq('user_id', user.id),
       supabase.from('roadmaps').delete().eq('user_id', user.id),

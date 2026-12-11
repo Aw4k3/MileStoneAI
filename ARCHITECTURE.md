@@ -1,6 +1,6 @@
 # Milestone AI — System Architecture
 
-> Current Stage: **Phase 6 — External MCP Client & Controlled Agent Orchestration Complete** (`100% Free & Open-Source Infrastructure`)
+> Current Stage: **Phase 7 — Observability & Repeatable Evaluation Suite Complete** (`100% Free & Open-Source Infrastructure`)
 
 ## Architectural Overview
 
@@ -44,9 +44,10 @@ Milestone AI separates browser UI state, transport/auth wrappers, bidirectional 
 │  • mcp_server_connections    │                        ▼
 │  • mcp_server_secrets (svc)  │  ┌───────────────────────────────────────┐
 │  • agent_tool_executions     │  │ Shared Services (_shared/services/)   │
-└──────────────────────────────┘  │ • aiWorkflows.ts (Agent+GraphRAG+SSE) │
-                                  │ • agentToolsService.ts (6 Internal +  │
+│  • evaluation_runs           │  │ • aiWorkflows.ts (Agent+GraphRAG+SSE) │
+└──────────────────────────────┘  │ • agentToolsService.ts (6 Internal +  │
                                   │   External MCP Tool Wiring)           │
+                                  │ • observabilityService.ts (Metrics)   │
                                   │ • ragService.ts / usageLedger.ts      │
                                   └─────────────────────┬─────────────────┘
                                                         │
@@ -56,6 +57,8 @@ Milestone AI separates browser UI state, transport/auth wrappers, bidirectional 
 │   • types.ts           — LLMProvider (+tools), ModelRouter, Agent/MCP   │
 │   • agent/             — UnifiedToolRegistry, runControlledAgentLoop,   │
 │                          SSRF Guard, CfWorker Validator, Prompt Fence   │
+│   • evaluation/        — Recall@K/MRR/nDCG, Citation/Faithfulness,      │
+│                          Offline Dataset & Baseline-vs-Adaptive Runner  │
 │   • models.ts          — Catalog, complexity classifier & routing modes │
 │   • contextOptimizer.ts— AdaptiveTokenManager (dedup, window, chunks)   │
 │   • promptTemplates.ts — Prefix-first templates + baseline reference    │

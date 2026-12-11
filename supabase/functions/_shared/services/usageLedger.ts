@@ -14,6 +14,9 @@ export interface UsageLogInsertInput {
   provider?: string;
   usage: TokenUsageBreakdown;
   latencyMs?: number;
+  status?: 'success' | 'error' | 'partial';
+  retryCount?: number;
+  errorMessage?: string;
   optimizationMetadata?: Record<string, unknown>;
 }
 
@@ -47,6 +50,9 @@ export interface TokenLogRow {
   tokens_saved: number;
   estimated_cost_usd: number;
   latency_ms?: number;
+  status?: 'success' | 'error' | 'partial';
+  retry_count?: number;
+  error_message?: string;
   optimization_metadata?: Record<string, unknown>;
 }
 
@@ -60,6 +66,8 @@ export interface AggregatedModelStats {
   tokensSaved: number;
   estimatedCostUsd: number;
   avgLatencyMs: number;
+  errorCount: number;
+  retryCount: number;
 }
 
 export interface AggregatedActionStats {
@@ -83,6 +91,10 @@ export interface TokenAnalyticsSummary {
   totalTokensSaved: number;
   overallSavingsPercent: number;
   totalEstimatedCostUsd: number;
+  totalToolTokens: number;
+  totalErrors: number;
+  totalRetries: number;
+  errorRatePercent: number;
   providerReportedCount: number;
   estimatedCount: number;
   byModel: AggregatedModelStats[];
@@ -95,6 +107,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function buildUsageLogRow(entry: UsageLogInsertInput): Record<string, unknown> {
   const safeRoadmapId =
     entry.roadmapId && UUID_RE.test(String(entry.roadmapId)) ? String(entry.roadmapId) : null;
+
+  const safeRetryCount = Math.max(0, Math.round(Number(entry.retryCount) || 0));
+  const safeStatus = entry.status === 'error' || entry.status === 'partial' ? entry.status : 'success';
+  const safeErr = String(entry.errorMessage || '').slice(0, 300);
 
   return {
     user_id: entry.userId,
@@ -117,7 +133,14 @@ export function buildUsageLogRow(entry: UsageLogInsertInput): Record<string, unk
     tokens_saved: Math.max(0, Math.round(entry.usage.estimatedSavedTokens || 0)),
     estimated_cost_usd: Number(entry.usage.estimatedCostUsd || 0),
     latency_ms: Math.max(0, Math.round(entry.latencyMs || 0)),
-    optimization_metadata: entry.optimizationMetadata || {},
+    status: safeStatus,
+    retry_count: safeRetryCount,
+    error_message: safeErr,
+    optimization_metadata: {
+      ...entry.optimizationMetadata,
+      ...(safeRetryCount > 0 ? { retryCount: safeRetryCount } : {}),
+      ...(safeStatus !== 'success' ? { status: safeStatus } : {}),
+    },
   };
 }
 
@@ -135,6 +158,15 @@ export async function recordTokenUsage(
     const row = buildUsageLogRow(entry);
     const { error } = await db.from('token_usage_logs').insert(row);
     if (error) {
+      // Backwards-compatible fallback if Phase 7 migration columns are not yet applied on remote DB
+      if (String(error.message || '').includes('does not exist') || error.code === '42703') {
+        const legacyRow = { ...row };
+        delete legacyRow.status;
+        delete legacyRow.retry_count;
+        delete legacyRow.error_message;
+        const retryRes = await db.from('token_usage_logs').insert(legacyRow);
+        if (!retryRes?.error) return true;
+      }
       logger?.warn('token_usage_insert_notice', { action: entry.action, reason: error.message });
       return false;
     }
@@ -266,6 +298,9 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
   let totalBaselineInputTokens = 0;
   let totalTokensSaved = 0;
   let totalEstimatedCostUsd = 0;
+  let totalToolTokens = 0;
+  let totalErrors = 0;
+  let totalRetries = 0;
   let totalContextSizeSum = 0;
   let providerReportedCount = 0;
   let estimatedCount = 0;
@@ -281,6 +316,8 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
       tokensSaved: number;
       estimatedCostUsd: number;
       latencySum: number;
+      errorCount: number;
+      retryCount: number;
     }
   >();
 
@@ -307,6 +344,15 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
     const sysT = Math.max(0, Number(row.system_tokens) || 0);
     const histT = Math.max(0, Number(row.history_tokens) || 0);
     const retT = Math.max(0, Number(row.retrieved_context_tokens) || 0);
+    const toolT = Math.max(0, Number(row.tool_tokens) || 0);
+    const rowStatus = String(
+      row.status || (row.optimization_metadata as Record<string, unknown> | undefined)?.status || 'success'
+    );
+    const rowRetries = Math.max(
+      0,
+      Number(row.retry_count ?? (row.optimization_metadata as Record<string, unknown> | undefined)?.retryCount) || 0
+    );
+    const isErr = rowStatus === 'error' ? 1 : 0;
 
     totalTokens += totalT;
     totalInputTokens += inputT;
@@ -316,6 +362,9 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
     totalBaselineInputTokens += baselineIn;
     totalTokensSaved += savedT;
     totalEstimatedCostUsd += costUsd;
+    totalToolTokens += toolT;
+    totalErrors += isErr;
+    totalRetries += rowRetries;
     totalContextSizeSum += sysT + histT + retT > 0 ? sysT + histT + retT : inputT;
 
     if (row.usage_source === 'provider') {
@@ -334,6 +383,8 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
       tokensSaved: 0,
       estimatedCostUsd: 0,
       latencySum: 0,
+      errorCount: 0,
+      retryCount: 0,
     };
     prevModel.requests += 1;
     prevModel.inputTokens += inputT;
@@ -343,6 +394,8 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
     prevModel.tokensSaved += savedT;
     prevModel.estimatedCostUsd += costUsd;
     prevModel.latencySum += latency;
+    prevModel.errorCount += isErr;
+    prevModel.retryCount += rowRetries;
     modelMap.set(modelKey, prevModel);
 
     const actionKey = row.action || 'unknown';
@@ -378,6 +431,8 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
       tokensSaved: agg.tokensSaved,
       estimatedCostUsd: Number(agg.estimatedCostUsd.toFixed(8)),
       avgLatencyMs: agg.requests > 0 ? Math.round(agg.latencySum / agg.requests) : 0,
+      errorCount: agg.errorCount,
+      retryCount: agg.retryCount,
     }))
     .sort((a, b) => b.totalTokens - a.totalTokens);
 
@@ -404,6 +459,11 @@ export function aggregateTokenAnalytics(rows: TokenLogRow[] = []): TokenAnalytic
     totalTokensSaved,
     overallSavingsPercent,
     totalEstimatedCostUsd: Number(totalEstimatedCostUsd.toFixed(8)),
+    totalToolTokens,
+    totalErrors,
+    totalRetries,
+    errorRatePercent:
+      totalRequests > 0 ? Number(((totalErrors / totalRequests) * 100).toFixed(1)) : 0,
     providerReportedCount,
     estimatedCount,
     byModel,

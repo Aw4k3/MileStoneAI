@@ -1,11 +1,19 @@
 // supabase/functions/token-analytics/index.ts
-// Authenticated Edge endpoint for aggregated token usage metrics and reproducible optimization benchmarks.
+// Authenticated Edge endpoint for unified LLM, Retrieval, Agent/MCP observability and Phase 7 evaluations.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { runTokenOptimizationBenchmarkSuite } from "../_shared/core/benchmark.ts";
 import { createLogger } from "../_shared/core/errors.ts";
+import { runFullEvaluationSuite } from "../_shared/core/evaluation/runner.ts";
 import { clampInt, parsePlainObject } from "../_shared/core/validation.ts";
-import { aggregateTokenAnalytics, type TokenLogRow } from "../_shared/services/usageLedger.ts";
+import {
+  buildPlatformObservabilityBundle,
+  persistEvaluationRun,
+  type AgentExecutionLogRow,
+  type EvaluationRunSummaryRow,
+  type RetrievalLogRow,
+} from "../_shared/services/observabilityService.ts";
+import type { TokenLogRow } from "../_shared/services/usageLedger.ts";
 import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
 
 const logger = createLogger("token-analytics");
@@ -35,37 +43,93 @@ serve(async (req: Request) => {
       return jsonResponse({ report } as unknown as Record<string, unknown>, 200, corsHeaders);
     }
 
-    const days = clampInt(body.days, 1, 365, 30);
-    const cutoffIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-
-    const { data, error } = await authCheck.supabaseAdmin
-      .from("token_usage_logs")
-      .select("*")
-      .eq("user_id", authCheck.userId)
-      .gte("created_at", cutoffIso)
-      .order("created_at", { ascending: false })
-      .limit(500);
-
-    if (error) {
-      logger.warn("token_analytics_query_notice", { reason: error.message });
+    if (action === "evaluate") {
+      const report = await runFullEvaluationSuite();
+      const persisted = await persistEvaluationRun(
+        authCheck.supabaseAdmin,
+        authCheck.userId,
+        report,
+        logger
+      );
       return jsonResponse(
-        {
-          summary: aggregateTokenAnalytics([]),
-          storageReady: false,
-          notice: error.message,
-        },
+        { report, persisted } as unknown as Record<string, unknown>,
         200,
         corsHeaders
       );
     }
 
-    const rows = (Array.isArray(data) ? data : []) as TokenLogRow[];
+    const days = clampInt(body.days, 1, 365, 30);
+    const cutoffIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+
+    const [tokenRes, retrievalRes, agentRes, evalRes] = await Promise.allSettled([
+      authCheck.supabaseAdmin
+        .from("token_usage_logs")
+        .select("*")
+        .eq("user_id", authCheck.userId)
+        .gte("created_at", cutoffIso)
+        .order("created_at", { ascending: false })
+        .limit(500),
+      authCheck.supabaseAdmin
+        .from("retrieval_events")
+        .select("*")
+        .eq("user_id", authCheck.userId)
+        .gte("created_at", cutoffIso)
+        .order("created_at", { ascending: false })
+        .limit(300),
+      authCheck.supabaseAdmin
+        .from("agent_tool_executions")
+        .select("*")
+        .eq("user_id", authCheck.userId)
+        .gte("created_at", cutoffIso)
+        .order("created_at", { ascending: false })
+        .limit(300),
+      authCheck.supabaseAdmin
+        .from("evaluation_runs")
+        .select("id, created_at, suite_name, dataset_version, summary")
+        .eq("user_id", authCheck.userId)
+        .order("created_at", { ascending: false })
+        .limit(10),
+    ]);
+
+    const tokenData = tokenRes.status === "fulfilled" ? tokenRes.value : { data: null, error: null };
+    if (tokenData.error) {
+      logger.warn("token_analytics_query_notice", { reason: tokenData.error.message });
+    }
+
+    const tokenRows = (Array.isArray(tokenData.data) ? tokenData.data : []) as TokenLogRow[];
+    const retrievalRows = (
+      retrievalRes.status === "fulfilled" && !retrievalRes.value.error && Array.isArray(retrievalRes.value.data)
+        ? retrievalRes.value.data
+        : []
+    ) as RetrievalLogRow[];
+    const agentRows = (
+      agentRes.status === "fulfilled" && !agentRes.value.error && Array.isArray(agentRes.value.data)
+        ? agentRes.value.data
+        : []
+    ) as AgentExecutionLogRow[];
+    const evaluationRows = (
+      evalRes.status === "fulfilled" && !evalRes.value.error && Array.isArray(evalRes.value.data)
+        ? evalRes.value.data
+        : []
+    ) as EvaluationRunSummaryRow[];
+
+    const bundle = buildPlatformObservabilityBundle({
+      tokenRows,
+      retrievalRows,
+      agentRows,
+      evaluationRows,
+    });
+
     return jsonResponse(
       {
-        summary: aggregateTokenAnalytics(rows),
-        storageReady: true,
+        summary: bundle.llmSummary,
+        retrievalSummary: bundle.retrievalSummary,
+        agentSummary: bundle.agentSummary,
+        recentEvaluations: bundle.recentEvaluations,
+        storageReady: !tokenData.error,
+        ...(tokenData.error ? { notice: tokenData.error.message } : {}),
         windowDays: days,
-      },
+      } as unknown as Record<string, unknown>,
       200,
       corsHeaders
     );

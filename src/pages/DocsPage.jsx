@@ -584,15 +584,15 @@ const TECH_ENDPOINTS = [
   -d '{"action": "dispatch", "eventKey": "milestone_completed:uuid", "eventType": "milestone_completed", "title": "Milestone completed"}'`,
   },
   {
-    name: 'Endpoint 5: Token Telemetry & Optimization Benchmark',
+    name: 'Endpoint 5: Platform Observability & Phase 7 Evaluation Suite',
     slug: 'token-analytics',
     method: 'POST',
     path: '/functions/v1/token-analytics',
-    model: 'Postgres Ledger + Optimizer',
+    model: 'Postgres Ledger + Eval Harness',
     temp: 'N/A',
     responseMime: 'application/json',
     description:
-      'Aggregates per-request Gemini usageMetadata and tokenizer estimates from Postgres token_usage_logs, or executes the reproducible baseline-vs-optimized benchmark suite.',
+      'Aggregates LLM token/retry/error telemetry, retrieval strategy & citation metrics, and Agent/MCP execution health across Postgres tables, or executes deterministic Baseline-vs-Adaptive RAG & Token benchmarks ("evaluate" / "benchmark").',
     response: {
       storageReady: true,
       windowDays: 30,
@@ -601,12 +601,16 @@ const TECH_ENDPOINTS = [
         totalTokens: 9840,
         totalTokensSaved: 3910,
         overallSavingsPercent: 39.7,
+        totalRetries: 1,
+        totalErrors: 0,
       },
+      retrievalSummary: { totalQueries: 9, avgConfidence: 0.74, fallbackRatePercent: 11.1 },
+      agentSummary: { totalExecutions: 5, successRatePercent: 100, externalMcpCount: 2 },
     },
     curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/token-analytics \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "summary", "days": 30}'`,
+  -d '{"action": "observability", "days": 30}'`,
   },
   {
     name: 'Endpoint 6: Adaptive Hybrid & GraphRAG Knowledge Base',

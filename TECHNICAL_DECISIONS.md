@@ -136,3 +136,12 @@ All decisions below strictly satisfy the **100% Free and Open-Source Infrastruct
 - **Context:** Sending full tool declarations on every casual message wastes tokens and adds latency, arbitrary external MCP JSON Schemas can contain `$schema`/`additionalProperties` rejected by Gemini's OpenAPI 3.0 `functionDeclarations` subset, and external mutating tools must never run silently.
 - **Decision:** Gate multi-step tool execution behind `shouldInvokeAgentLoop` (keeping ordinary chat and standard single-turn Q&A zero-overhead), sanitize tool declarations via `sanitizeSchemaForGemini` while preserving strict full validation in `UnifiedToolRegistry`, enforce bounded iterations/tool counts/duplicate-loop prevention and `<tool_output untrusted_data="true">` isolation, pause on unapproved external/mutating actions (`ask_every_time` default, `trusted_read_only` for explicit `readOnlyHint`, `trusted_all`), and persist traces + `tool_tokens` to Postgres.
 - **Consequences:** Normal chat retains lightweight GPT-wrapper ergonomics while agentic requests unlock dynamic MCP interoperability with full human-in-the-loop control and telemetry.
+
+---
+
+## ADR-016: Postgres Multi-Surface Observability & Zero-Cost Deterministic Evaluation Suite
+
+- **Status:** Accepted (Phase 7)
+- **Context:** Tracking token usage alone hides retrieval degradation, hallucinated citations, failing external MCP tools, and model retry overhead, while paid APM SaaS tools violate the 100% free-tier requirement and live LLM-as-a-judge loops burn free-tier quota during CI.
+- **Decision:** Unify telemetry aggregation over existing owner-RLS Postgres tables (`token_usage_logs` extended with `status`, `retry_count`, `error_message` plus backwards-compatible legacy-column fallback in `recordTokenUsage()`, `retrieval_events`, `agent_tool_executions`, and `evaluation_runs`) inside `observabilityService.ts` and `token-analytics`. Pair live telemetry with a deterministic offline evaluation harness (`_shared/core/evaluation/`) executing Naive Fixed-Vector Baseline vs. Adaptive Hybrid+GraphRAG, Agent trust-gate checks, and Token optimization benchmarks via `MockLLMProvider` (`$0` API cost).
+- **Consequences:** Engineers can observe per-request latency, retry counts, retrieval strategy mix, and MCP reliability on `/analytics` and verify `Recall@3`, `MRR`, `nDCG@3`, citation accuracy, and `100%` abstention compliance offline on every CI run without fabricating metrics or incurring APM charges.
