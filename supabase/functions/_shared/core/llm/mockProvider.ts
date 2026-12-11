@@ -74,7 +74,8 @@ export class MockLLMProvider implements LLMProvider {
     }
 
     const text = String(raw.text ?? '');
-    if (!text) {
+    const toolCalls = Array.isArray(raw.toolCalls) ? raw.toolCalls : undefined;
+    if (!text && (!toolCalls || toolCalls.length === 0)) {
       throw new AppError({
         code: 'PROVIDER_ERROR',
         message: 'Mock handler returned empty text.',
@@ -88,6 +89,7 @@ export class MockLLMProvider implements LLMProvider {
       attemptErrors: raw.attemptErrors ?? [],
       latencyMs: raw.latencyMs ?? 5,
       usage: raw.usage ?? buildEstimatedUsage(request.prompt || '', text, modelUsed),
+      ...(toolCalls ? { toolCalls } : {}),
     };
   }
 

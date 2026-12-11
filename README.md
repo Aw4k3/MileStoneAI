@@ -49,15 +49,15 @@
 - **Multi-Strategy Ingestion**: Ingest Markdown, code, plain text, JSON, or CSV with SHA-256 deduplication, version increments, and 4 chunking strategies (`structure_aware`, `semantic`, `recursive`, `fixed_overlap`).
 - **Hybrid + Multi-Hop Graph Retrieval**: Combines `gemini-embedding-001` (`768`-dim `pgvector`), `tsvector` GIN full-text search (RRF), MMR reranking, and Postgres recursive CTE knowledge graph traversal (`knowledge_entities`, `knowledge_relationships`) to bridge cross-document answers with `[1]` citations and graph reasoning paths.
 
-### 6. Model Context Protocol (MCP) Server (`Streamable HTTP` + `stdio` CLI)
-- **Official SDK Interoperability**: Built with `@modelcontextprotocol/sdk` (MIT) + `zod` (MIT), exposing **9 verified tools**, **7 tenant-safe resources** (plus document URI template completion), and **4 reusable workflow prompts**.
-- **Dual Transports**: Connect desktop clients locally via `npm run mcp:stdio` (`mcp/stdio.mjs`), run a stateful local HTTP endpoint (`npm run mcp:http`), or connect remotely to Supabase Edge `POST /functions/v1/mcp-server` with JWT + RLS isolation. Copy-ready `mcpServers` JSON snippets are built into `/settings` and documented in [docs/MCP_SERVER.md](docs/MCP_SERVER.md).
+### 6. Model Context Protocol (MCP) Server & Client Agent Platform
+- **MCP Server (`Streamable HTTP` + `stdio` CLI):** Built with `@modelcontextprotocol/sdk` (MIT) + `zod` (MIT), exposing **9 verified tools**, **7 tenant-safe resources** (plus document URI template completion), and **4 reusable workflow prompts**. Connect desktop clients locally via `npm run mcp:stdio` (`mcp/stdio.mjs`), local HTTP (`npm run mcp:http`), or remotely via Supabase Edge `POST /functions/v1/mcp-server` with JWT + RLS isolation ([docs/MCP_SERVER.md](docs/MCP_SERVER.md)).
+- **External MCP Client & Controlled Agent Loop:** Discover and execute external HTTPS Streamable HTTP MCP tools dynamically via **Settings → External MCP servers**, guarded by SSRF CIDR/domain validation, isolated `mcp_server_secrets`, JSON Schema validation (`@cfworker/json-schema`), human-in-the-loop confirmation cards (`ask_every_time`, `trusted_read_only`, `trusted_all`), native Gemini `functionDeclarations`, bounded loop safeguards, and expandable step-by-step agent traces in Mentor Chat ([docs/MCP_CLIENT_AGENT.md](docs/MCP_CLIENT_AGENT.md)).
 
-### 6. Blueprint & Course Management
+### 7. Blueprint & Course Management
 - **Dashboard Overview**: View all active courses, completed achievements, and XP statistics at a glance.
 - **Safe Deletion Flow**: Dedicated delete action with confirmation modals for courses and blueprints to prevent accidental data loss.
 
-### 7. UI/UX & Theme Customization
+### 8. UI/UX & Theme Customization
 - **Dark & Light Mode**: Instant toggle with theme persistence in `localStorage` and zero flash-of-unauthenticated-theme (FOUC).
 - **Web Interface Guidelines & Impeccable Craft**: Adheres to modern ergonomic web guidelines, smooth micro-interactions, accessible contrast ratios, and responsive layouts across mobile, tablet, and desktop.
 - **PWA Support**: Full offline caching and installable home screen experience.
@@ -123,7 +123,7 @@ VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 
 ### 4. Database Setup
 1. In your [Supabase Dashboard](https://supabase.com), open the **SQL Editor**.
-2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211020000_graph_rag.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, and Postgres knowledge graph traversal under Row Level Security (RLS).
+2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211030000_mcp_client_agent.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, Postgres knowledge graph traversal, and external MCP client connections/audit traces under Row Level Security (RLS).
 
 ### 5. Supabase Edge Functions (Optional for local dev, recommended for production)
 Deploy the Deno edge functions to your Supabase project:
@@ -135,6 +135,7 @@ npx supabase functions deploy gemini-proxy
 npx supabase functions deploy token-analytics
 npx supabase functions deploy knowledge-base
 npx supabase functions deploy mcp-server
+npx supabase functions deploy mcp-client
 npx supabase secrets set GEMINI_API_KEY=your-gemini-api-key
 ```
 

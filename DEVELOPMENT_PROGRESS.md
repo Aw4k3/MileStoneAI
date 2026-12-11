@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 5 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 6 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -78,16 +78,29 @@ Updated: **Phase 5 Complete** (`100% Free & Open-Source Stack`)
   - Added copyable Streamable HTTP and `stdio` MCP client snippets (`mcpServers` JSON) to `SettingsPage.jsx`, Endpoint 7 reference to `DocsPage.jsx`, and full protocol documentation in `docs/MCP_SERVER.md`.
 - **Verification:** Connected real external `@modelcontextprotocol/sdk/client` instances (`StreamableHTTPClientTransport` and live subprocess `StdioClientTransport`) in `tests/mcp/mcpServer.test.ts` and `tests/mcp/mcpStdioE2E.test.ts` (`20` test files, `46` tests passing, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly).
 
+### Phase 6: External MCP Client & Controlled Agent Loop
+- **Database Schema (`supabase/migrations/20261211030000_mcp_client_agent.sql`):**
+  - Added `public.mcp_server_connections` (owner RLS, endpoint metadata, `discovered_tools` JSONB, `trust_mode`: `ask_every_time` | `trusted_read_only` | `trusted_all` | `disabled`), `public.mcp_server_secrets` (strictly isolated with `REVOKE ALL FROM anon, authenticated, PUBLIC; GRANT ALL TO service_role`), and `public.agent_tool_executions` audit log.
+- **SSRF Protection, External MCP Discovery & Schema Validation (`_shared/core/agent/security.ts`, `_shared/mcp/clientService.ts`):**
+  - Connects to external Streamable HTTP MCP servers via official `@modelcontextprotocol/sdk` `Client` + `StreamableHTTPClientTransport` + `CfWorkerJsonSchemaValidator` (`eval`-free CSP compatibility).
+  - Enforces SSRF protection (`validateExternalMcpUrl`: HTTPS required in cloud, blocks loopback/private/link-local CIDRs and numeric IP obfuscations, same-origin redirects), strips prompt-injection directives from tool descriptions, validates invocation arguments via `@cfworker/json-schema` `Validator`, bounds and redacts `<tool_output untrusted_data="true">`, and handles timeouts cleanly.
+- **Unified Tool Registry & Controlled Agent Orchestrator (`_shared/core/agent/`, `_shared/services/agentToolsService.ts`, `geminiProvider.ts`, `aiWorkflows.ts`, `mcp-client/`):**
+  - Registered **6 internal tools** (`analyze_study_pacing`, `search_knowledge_base`, `list_user_documents`, `retrieve_document_chunks`, `inspect_knowledge_graph`, `get_token_usage_summary`) alongside dynamically discovered external MCP tools under qualified Gemini-safe names (`mcp_<server>__<tool>`).
+  - Upgraded `GeminiProvider` with native `functionDeclarations` + `functionCall`/`functionResponse` support and OpenAPI schema sanitization (`sanitizeSchemaForGemini`).
+  - Added intent gate (`shouldInvokeAgentLoop`) so casual chat incurs zero extra tool tokens/latency, bounded iteration/tool-call caps, duplicate-loop breaker, idempotent-read-only retries, `confirmation_required` pause/resume gates, `tool_tokens` accounting, and Supabase Edge Function `mcp-client`.
+- **UI & Documentation (`SettingsPage.jsx`, `McpServersPanel.jsx`, `useMcpClient.js`, `ChatPage.jsx`, `useChat.js`, `DocsPage.jsx`, `docs/MCP_CLIENT_AGENT.md`):**
+  - Added External MCP Server management panel & audit execution viewer in Settings (`/settings`), live status indicator + interactive **Approve & Run Tool / Deny Tool** confirmation cards + expandable step-by-step agent traces in Mentor Chat (`/roadmap/:id/chat`), Endpoint 8 documentation in `/docs`, and `docs/MCP_CLIENT_AGENT.md`.
+- **Verification:** Added `tests/mcp/mcpClientDiscovery.test.ts` and `tests/agent/agentOrchestrator.test.ts` (`22` test files, `55` tests passing, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors, `vite build` passing cleanly).
+
 ---
 
 ## In Progress
-- None (Phase 5 verification complete; ready to proceed to Phase 6).
+- None (Phase 6 verification complete; ready to proceed to Phase 7).
 
 ---
 
 ## Pending Roadmap
 
-- [ ] **Phase 6:** MCP Client & Controlled Agent Loop (server-side MCP registry + discovery, trust/confirmation gates, bounded iteration tool orchestration + UI traces)
 - [ ] **Phase 7:** Observability, Evaluation Dataset & Benchmarks (Recall@K / MRR / nDCG / faithfulness / token savings dashboard with non-fabricated benchmarks)
 - [ ] **Phase 8:** Security Hardening & Production Deployment Verification (tighten legacy `anon` SQL grants, SSRF/injection verification, live deploy)
 - [ ] **Phase 9:** Synchronized Documentation, GitHub Polish & CloudCamp Bangladesh Presentation Package

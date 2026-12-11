@@ -1,0 +1,106 @@
+// supabase/functions/mcp-client/index.ts
+// Authenticated Edge Function managing user external MCP server connections, dynamic tool discovery, trust policies & traces.
+
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { parsePlainObject, requireNonEmptyString } from "../_shared/core/validation.ts";
+import {
+  deleteUserMcpServer,
+  discoverAndSaveMcpServer,
+  listUserAgentExecutions,
+  listUserMcpServers,
+  registerUserMcpServer,
+  updateUserMcpServerSettings,
+} from "../_shared/mcp/clientService.ts";
+import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+
+const logger = createLogger("mcp-client");
+const allowLocalHttp = Deno.env.get("ALLOW_LOCAL_MCP_HTTP") === "true";
+
+serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405, corsHeaders);
+  }
+
+  const authCheck = await requireAuthenticatedUser(req, corsHeaders, 30);
+  if ("errorResponse" in authCheck) {
+    return authCheck.errorResponse;
+  }
+
+  try {
+    const body = parsePlainObject(await req.json().catch(() => ({})));
+    const action = typeof body.action === "string" ? body.action.trim() : "list";
+    const payload = parsePlainObject(body.payload);
+
+    switch (action) {
+      case "list": {
+        const [servers, executions] = await Promise.all([
+          listUserMcpServers(authCheck.supabaseAdmin, authCheck.userId),
+          listUserAgentExecutions(authCheck.supabaseAdmin, authCheck.userId, 25),
+        ]);
+        return jsonResponse({ servers, executions }, 200, corsHeaders);
+      }
+
+      case "register": {
+        const res = await registerUserMcpServer(
+          authCheck.supabaseAdmin,
+          authCheck.userId,
+          payload,
+          { allowLocalHttp, logger }
+        );
+        return jsonResponse(res as unknown as Record<string, unknown>, 200, corsHeaders);
+      }
+
+      case "discover": {
+        const serverId = requireNonEmptyString(payload.serverId ?? payload.id, "serverId", 80);
+        const res = await discoverAndSaveMcpServer(
+          authCheck.supabaseAdmin,
+          authCheck.userId,
+          serverId,
+          { allowLocalHttp, logger }
+        );
+        return jsonResponse(res as unknown as Record<string, unknown>, 200, corsHeaders);
+      }
+
+      case "update": {
+        const serverId = requireNonEmptyString(payload.serverId ?? payload.id, "serverId", 80);
+        const server = await updateUserMcpServerSettings(
+          authCheck.supabaseAdmin,
+          authCheck.userId,
+          serverId,
+          payload
+        );
+        return jsonResponse({ server }, 200, corsHeaders);
+      }
+
+      case "delete": {
+        const serverId = requireNonEmptyString(payload.serverId ?? payload.id, "serverId", 80);
+        const res = await deleteUserMcpServer(
+          authCheck.supabaseAdmin,
+          authCheck.userId,
+          serverId
+        );
+        return jsonResponse(res as unknown as Record<string, unknown>, 200, corsHeaders);
+      }
+
+      default:
+        return jsonResponse({ error: `Unknown mcp-client action: ${action}` }, 400, corsHeaders);
+    }
+  } catch (error) {
+    if (isAppError(error)) {
+      return jsonResponse({ error: error.publicMessage }, error.status, corsHeaders);
+    }
+    logger.error("mcp_client_error", { error });
+    return jsonResponse(
+      { error: "Unable to process MCP client request right now." },
+      500,
+      corsHeaders
+    );
+  }
+});

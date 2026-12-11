@@ -23,6 +23,7 @@ import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_sh
 
 const logger = createLogger("gemini-proxy");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
+const allowLocalMcpHttp = Deno.env.get("ALLOW_LOCAL_MCP_HTTP") === "true";
 
 serve(async (req: Request) => {
   const reqCorsHeaders = buildCorsHeaders(req);
@@ -66,6 +67,7 @@ serve(async (req: Request) => {
       requestId: crypto.randomUUID(),
       routingMode: userPrefs.routingMode,
       optimizationEnabled: userPrefs.optimizationEnabled,
+      mcpOutboundOptions: { allowLocalHttp: allowLocalMcpHttp, logger },
     };
 
     let result: Record<string, unknown>;

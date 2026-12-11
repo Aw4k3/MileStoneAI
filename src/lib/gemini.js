@@ -74,7 +74,7 @@ export async function generateBlueprintTitleWithAI({ goal }) {
   throw new Error('Could not generate title automatically. Please try regenerating or enter one manually.');
 }
 
-async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
+export async function invokeSupabaseFunction(slug, bodyPayload, timeoutMs = 95000) {
   const url = supabaseUrl;
   const anonKey = supabaseAnonKey;
   const controller = new AbortController();

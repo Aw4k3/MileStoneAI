@@ -12,6 +12,7 @@ import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_sh
 
 const logger = createLogger("chat-mentor");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
+const allowLocalMcpHttp = Deno.env.get("ALLOW_LOCAL_MCP_HTTP") === "true";
 
 serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req);
@@ -52,6 +53,7 @@ serve(async (req: Request) => {
         requestId: crypto.randomUUID(),
         routingMode: userPrefs.routingMode,
         optimizationEnabled: userPrefs.optimizationEnabled,
+        mcpOutboundOptions: { allowLocalHttp: allowLocalMcpHttp, logger },
       },
       payload,
       { signal: req.signal, userId: authCheck.userId }

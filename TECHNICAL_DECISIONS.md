@@ -118,3 +118,21 @@ All decisions below strictly satisfy the **100% Free and Open-Source Infrastruct
 - **Context:** Milestone AI runs remote serverless endpoints on Deno v2 Edge Functions alongside local Node 24 CLI scripts (`mcp/stdio.mjs`, `mcp/http.mjs`). Duplicating tool schemas or business logic across transports causes validation and security drift, while default `Ajv` output validation relies on dynamic code generation unsupported in strict Edge isolates.
 - **Decision:** Introduce `@modelcontextprotocol/sdk` (`v1.32.2`, MIT), `zod` (`v4.6.7`, MIT), and `@cfworker/json-schema` (`v4.1.8`, MIT) behind a pure Web-Standard `createMilestoneMcpServer()` factory (`_shared/mcp/serverFactory.ts`) configured with `CfWorkerJsonSchemaValidator`. Share the Web-Standard `WebStandardStreamableHTTPServerTransport` gateway (`_shared/mcp/httpHandler.ts`) between `supabase/functions/mcp-server/index.ts` (stateless JWT Edge mode) and `mcp/http.mjs` (stateful session mode), and bind `StdioServerTransport` in `mcp/stdio.mjs` with `stderr` log routing. Import maps in `supabase/functions/deno.json` align Deno `npm:` specifiers with Node 24 modules without extra build steps.
 - **Consequences:** Desktop IDEs and remote AI agents execute identical schema-validated, tenant-isolated tools/resources/prompts without credential leakage or `eval` CSP failures.
+
+---
+
+## ADR-014: Isolated `mcp_server_secrets` + SSRF-Guarded Official `@modelcontextprotocol/sdk` Streamable HTTP Client
+
+- **Status:** Accepted (Phase 6)
+- **Context:** Allowing users to register external MCP server endpoints and API credentials introduces SSRF risks (internal metadata/loopback probes), browser credential exposure if secrets sit in user-readable tables, and dynamic code-generation CSP errors if the SDK defaults to `Ajv`.
+- **Decision:** Store external connection metadata in `public.mcp_server_connections` (owner RLS) while isolating Bearer/API header values in a separate `public.mcp_server_secrets` table restricted strictly via `REVOKE ALL FROM anon, authenticated, PUBLIC; GRANT ALL TO service_role`. Enforce `validateExternalMcpUrl` (`https:` required, private/loopback/link-local CIDRs and obfuscated numeric IPs blocked) on every outbound request alongside `StreamableHTTPClientTransport` `redirectPolicy: 'same-origin'` and `CfWorkerJsonSchemaValidator` on both protocol client and pre-execution argument validation.
+- **Consequences:** User-provided external MCP servers work cleanly on Deno v2 Edge Functions without exposing secrets to frontend queries or leaking private network endpoints.
+
+---
+
+## ADR-015: Intent-Gated Controlled Agent Loop with Gemini Schema Sanitization & Confirmation Pause
+
+- **Status:** Accepted (Phase 6)
+- **Context:** Sending full tool declarations on every casual message wastes tokens and adds latency, arbitrary external MCP JSON Schemas can contain `$schema`/`additionalProperties` rejected by Gemini's OpenAPI 3.0 `functionDeclarations` subset, and external mutating tools must never run silently.
+- **Decision:** Gate multi-step tool execution behind `shouldInvokeAgentLoop` (keeping ordinary chat and standard single-turn Q&A zero-overhead), sanitize tool declarations via `sanitizeSchemaForGemini` while preserving strict full validation in `UnifiedToolRegistry`, enforce bounded iterations/tool counts/duplicate-loop prevention and `<tool_output untrusted_data="true">` isolation, pause on unapproved external/mutating actions (`ask_every_time` default, `trusted_read_only` for explicit `readOnlyHint`, `trusted_all`), and persist traces + `tool_tokens` to Postgres.
+- **Consequences:** Normal chat retains lightweight GPT-wrapper ergonomics while agentic requests unlock dynamic MCP interoperability with full human-in-the-loop control and telemetry.

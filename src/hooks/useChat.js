@@ -80,6 +80,8 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
+  const [agentStatus, setAgentStatus] = useState('');
+  const [pendingConfirmation, setPendingConfirmation] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const abortControllerRef = useRef(null);
@@ -178,6 +180,8 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
   const clearMessages = useCallback(async () => {
     if (!roadmapId || isTyping) return;
     setErrorMessage('');
+    setAgentStatus('');
+    setPendingConfirmation(null);
     setMessages([]);
     saveStoredChat(user?.id, roadmapId, []);
 
@@ -200,6 +204,10 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
     if (!cleanText || isTyping) return;
 
     setErrorMessage('');
+    setAgentStatus('');
+    if (!options.confirmedToolCall) {
+      setPendingConfirmation(null);
+    }
 
     const priorHistory = Array.isArray(options.baseMessages) ? options.baseMessages : messages;
     const userMsg = {
@@ -284,6 +292,8 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
             routingMode: aiOptions?.routingMode || 'auto',
             optimizationEnabled: aiOptions?.optimizationEnabled !== false,
             useKnowledgeBase: aiOptions?.useKnowledgeBase !== false,
+            agentMode: aiOptions?.agentMode || 'auto',
+            ...(options.confirmedToolCall ? { confirmedToolCall: options.confirmedToolCall } : {}),
             roadmapContext: ctx,
             persona,
             chatHistory: historySlice,
@@ -328,13 +338,25 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
             if (!dataStr || dataStr === '[DONE]') return;
             try {
               const parsed = JSON.parse(dataStr);
+              if (parsed.type === 'agent_status' && parsed.status) {
+                setAgentStatus(String(parsed.status));
+                return;
+              }
               if (parsed.type === 'telemetry' && parsed.usage) {
                 turnTelemetry = {
                   modelUsed: parsed.model_used || null,
                   usage: parsed.usage,
                   optimization: parsed.optimization || null,
                   retrieval: parsed.retrieval || null,
+                  agent: parsed.agent || null,
                 };
+                if (parsed.agent?.pendingConfirmation) {
+                  setPendingConfirmation({
+                    ...parsed.agent.pendingConfirmation,
+                    persona,
+                    query: cleanText,
+                  });
+                }
                 recordLocalTelemetry({
                   action: 'mentor_chat',
                   roadmapId,
@@ -396,6 +418,8 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
           routingMode: aiOptions?.routingMode || 'auto',
           optimizationEnabled: aiOptions?.optimizationEnabled !== false,
           useKnowledgeBase: aiOptions?.useKnowledgeBase !== false,
+          agentMode: aiOptions?.agentMode || 'auto',
+          ...(options.confirmedToolCall ? { confirmedToolCall: options.confirmedToolCall } : {}),
           messages: messagesWithUser.slice(-24),
           roadmap_title: ctx.title,
           goal_summary: ctx.goalSummary,
@@ -419,7 +443,15 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
             usage: aiResponse.usage,
             optimization: aiResponse.optimization || null,
             retrieval: aiResponse.retrieval || null,
+            agent: aiResponse.agent || null,
           };
+          if (aiResponse.agent?.pendingConfirmation) {
+            setPendingConfirmation({
+              ...aiResponse.agent.pendingConfirmation,
+              persona,
+              query: cleanText,
+            });
+          }
         }
 
         const botMsg = {
@@ -476,7 +508,24 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
 
     abortControllerRef.current = null;
     abortReasonRef.current = null;
+    setAgentStatus('');
     setIsTyping(false);
+  };
+
+  const respondToToolConfirmation = async (approved) => {
+    if (isTyping || !pendingConfirmation) return;
+    const pending = pendingConfirmation;
+    setPendingConfirmation(null);
+    await sendMessage(pending.query || 'Continue', pending.persona || 'tutor', {
+      skipAppendUser: true,
+      baseMessages: messages,
+      confirmedToolCall: {
+        confirmationId: pending.confirmationId,
+        qualifiedName: pending.qualifiedName,
+        approved: Boolean(approved),
+        args: pending.args || {},
+      },
+    });
   };
 
   const retryLastMessage = async (persona = 'tutor') => {
@@ -501,12 +550,15 @@ export function useChat(roadmapId, roadmapContext = {}, aiOptions = {}) {
   return {
     messages,
     isTyping,
+    agentStatus,
+    pendingConfirmation,
     loading,
     errorMessage,
     sendMessage,
     stopGenerating,
     clearMessages,
     retryLastMessage,
+    respondToToolConfirmation,
     refetch: fetchMessages,
   };
 }

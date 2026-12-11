@@ -13,6 +13,7 @@ import type {
   LLMGenerateResponse,
   LLMProvider,
   LLMStreamChunk,
+  LLMToolCall,
   ModelRouter,
   TokenUsageBreakdown,
 } from '../types.ts';
@@ -28,12 +29,75 @@ export interface GeminiProviderOptions {
   retryDelayMs?: number;
 }
 
+const GEMINI_ALLOWED_SCHEMA_KEYS = new Set([
+  'type',
+  'format',
+  'description',
+  'nullable',
+  'enum',
+  'items',
+  'properties',
+  'required',
+]);
+
+/**
+ * Strips unsupported JSON Schema keywords ($schema, additionalProperties, $defs, bounds)
+ * so external MCP tool schemas work cleanly inside Gemini OpenAPI 3.0 functionDeclarations.
+ */
+export function sanitizeSchemaForGemini(rawSchema: unknown, depth = 0): Record<string, unknown> {
+  if (!rawSchema || typeof rawSchema !== 'object' || Array.isArray(rawSchema) || depth > 5) {
+    return { type: 'object', properties: {} };
+  }
+  const src = rawSchema as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+
+  for (const key of GEMINI_ALLOWED_SCHEMA_KEYS) {
+    if (!(key in src) || src[key] === undefined) continue;
+    if (key === 'properties' && src.properties && typeof src.properties === 'object' && !Array.isArray(src.properties)) {
+      const nextProps: Record<string, unknown> = {};
+      for (const [propKey, propSchema] of Object.entries(src.properties as Record<string, unknown>).slice(0, 32)) {
+        nextProps[propKey] = sanitizeSchemaForGemini(propSchema, depth + 1);
+      }
+      out.properties = nextProps;
+    } else if (key === 'items') {
+      out.items = sanitizeSchemaForGemini(src.items, depth + 1);
+    } else if (key === 'required' && Array.isArray(src.required)) {
+      out.required = src.required.map((v) => String(v));
+    } else if (key === 'enum' && Array.isArray(src.enum)) {
+      out.enum = src.enum.slice(0, 32).map((v) => String(v));
+    } else if (key === 'type') {
+      const t = Array.isArray(src.type) ? String(src.type[0] || 'string') : String(src.type || 'string');
+      out.type = t;
+    } else if (key === 'description') {
+      out.description = String(src.description || '').slice(0, 240);
+    } else {
+      out[key] = src[key];
+    }
+  }
+
+  if (!out.type && out.properties) out.type = 'object';
+  if (!out.type) out.type = 'string';
+  return out;
+}
+
 function buildGeminiContents(request: LLMGenerateRequest) {
   if (Array.isArray(request.messages) && request.messages.length > 0) {
-    return request.messages.map((m) => ({
-      role: m.role,
-      parts: [{ text: m.text }],
-    }));
+    return request.messages.map((m) => {
+      const parts: Record<string, unknown>[] = [];
+      if (m.text) parts.push({ text: m.text });
+      if (Array.isArray(m.toolCalls)) {
+        for (const call of m.toolCalls) {
+          parts.push({ functionCall: { name: call.name, args: call.args || {} } });
+        }
+      }
+      if (Array.isArray(m.toolResults)) {
+        for (const tr of m.toolResults) {
+          parts.push({ functionResponse: { name: tr.name, response: tr.response || {} } });
+        }
+      }
+      if (parts.length === 0) parts.push({ text: '' });
+      return { role: m.role, parts };
+    });
   }
   return [{ role: 'user', parts: [{ text: String(request.prompt || '') }] }];
 }
@@ -96,6 +160,19 @@ export class GeminiProvider implements LLMProvider {
       body.system_instruction = { parts: [{ text: request.systemInstruction }] };
     }
 
+    if (Array.isArray(request.tools) && request.tools.length > 0) {
+      body.tools = [
+        {
+          functionDeclarations: request.tools.map((tool) => ({
+            name: tool.name,
+            description: String(tool.description || '').slice(0, 400),
+            parameters: sanitizeSchemaForGemini(tool.parameters),
+          })),
+        },
+      ];
+      body.toolConfig = { functionCallingConfig: { mode: 'AUTO' } };
+    }
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const onExternalAbort = () => controller.abort();
@@ -122,21 +199,45 @@ export class GeminiProvider implements LLMProvider {
       }
 
       const data = await res.json();
-      const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-      if (!rawText.trim()) {
+      const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+        ? (data.candidates[0].content.parts as Array<Record<string, unknown>>)
+        : [];
+      const rawText = parts
+        .filter((p) => typeof p?.text === 'string')
+        .map((p) => String(p.text))
+        .join('');
+      const toolCalls: LLMToolCall[] = parts
+        .filter((p) => p?.functionCall && typeof p.functionCall === 'object')
+        .map((p) => {
+          const fc = p.functionCall as Record<string, unknown>;
+          return {
+            name: String(fc.name || '').trim(),
+            args:
+              fc.args && typeof fc.args === 'object' && !Array.isArray(fc.args)
+                ? (fc.args as Record<string, unknown>)
+                : {},
+          };
+        })
+        .filter((c) => Boolean(c.name));
+
+      if (!rawText.trim() && toolCalls.length === 0) {
         const finishReason = data?.candidates?.[0]?.finishReason || 'EMPTY';
         throw new Error(`Empty output (${finishReason})`);
       }
 
       let finalText = rawText;
-      if (request.expectJson) {
+      if (request.expectJson && toolCalls.length === 0) {
         finalText = extractJsonFromText(rawText);
         JSON.parse(finalText);
       }
 
       const usage =
         parseGeminiUsageMetadata(data?.usageMetadata, cleanModel) ??
-        buildEstimatedUsage(getPromptCharText(request), finalText, cleanModel);
+        buildEstimatedUsage(
+          getPromptCharText(request),
+          finalText || JSON.stringify(toolCalls),
+          cleanModel
+        );
 
       return {
         text: finalText,
@@ -144,6 +245,7 @@ export class GeminiProvider implements LLMProvider {
         attemptErrors: [],
         latencyMs: Date.now() - startedAt,
         usage,
+        ...(toolCalls.length > 0 ? { toolCalls } : {}),
       };
     } finally {
       clearTimeout(timer);

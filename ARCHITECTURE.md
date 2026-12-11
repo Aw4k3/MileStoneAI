@@ -1,10 +1,10 @@
 # Milestone AI — System Architecture
 
-> Current Stage: **Phase 5 — Official MCP Server (Streamable HTTP + stdio CLI) Complete** (`100% Free & Open-Source Infrastructure`)
+> Current Stage: **Phase 6 — External MCP Client & Controlled Agent Orchestration Complete** (`100% Free & Open-Source Infrastructure`)
 
 ## Architectural Overview
 
-Milestone AI separates browser UI state, transport/auth wrappers, MCP server adapters, domain AI workflows, adaptive hybrid + graph retrieval (`pgvector` + FTS + Postgres recursive graph traversal), token optimization, and runtime-agnostic core interfaces while remaining deployable on 100% free-tier infrastructure (Vercel Hobby, Supabase Free Tier, Google Gemini AI Studio Free Tier, and GitHub Actions public repo CI).
+Milestone AI separates browser UI state, transport/auth wrappers, bidirectional MCP interoperability (server & external client), controlled agentic tool orchestration, adaptive hybrid + graph retrieval (`pgvector` + FTS + Postgres recursive graph traversal), token optimization, and runtime-agnostic core interfaces while remaining deployable on 100% free-tier infrastructure (Vercel Hobby, Supabase Free Tier, Google Gemini AI Studio Free Tier, and GitHub Actions public repo CI).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -23,8 +23,8 @@ Milestone AI separates browser UI state, transport/auth wrappers, MCP server ada
                 ▼                                         │
 ┌─────────────────────────────────────────────────────────┼───────────────┐
 │                    React 19 + Vite 8 PWA Frontend       │               │
-│   Pages & Hooks (/knowledge Graph, /analytics, /settings│ MCP snippets) │
-│   Adapters: constants.js, gemini.js, tokenTelemetry.js  │               │
+│   Pages & Hooks (/knowledge Graph, /analytics, /settings│ MCP Client/   │
+│   Server Manager, /chat Agent Traces & Tool Confirm)    │               │
 └───────────────┬─────────────────────────────────────────▼───────────────┘
                 │ Supabase Auth JWT / RLS                 │ HTTPS / SSE (JWT)
                 ▼                                         ▼
@@ -32,42 +32,40 @@ Milestone AI separates browser UI state, transport/auth wrappers, MCP server ada
 │  Supabase Postgres 17 (RLS)  │      │   Supabase Edge Functions (Deno)  │
 │  • profiles, user_stats      │      │   Thin HTTP / CORS / Auth Layer:  │
 │  • user_settings (+routing)  │      │   • mcp-server (Streamable HTTP)  │
-│  • roadmaps, milestones      │      │   • gemini-proxy                  │
-│  • deliverables, resources   │      │   • chat-mentor (GraphRAG + SSE)  │
-│  • chat_messages             │      │   • knowledge-base (Ingest/Graph) │
-│  • push/notification tables  │      │   • token-analytics               │
-│  • token_usage_logs          │      │   • estimate-duration / roadmap   │
-│  • conversation_memory       │      │   • send-push-notification        │
-│  • knowledge_documents/chunks│      └─────────────────┬─────────────────┘
-│  • knowledge_entities / rels │                        │
-│  • entity_chunk_mentions     │                        ▼
-│  • retrieval_events          │  ┌───────────────────────────────────────┐
-└──────────────────────────────┘  │ Shared Services (_shared/services/)   │
-                                  │ • aiWorkflows.ts (GraphRAG+Token+SSE) │
-                                  │ • ragService.ts (Ingest + Retriever)  │
-                                  │ • usageLedger.ts (Logs & Memory)      │
+│  • roadmaps, milestones      │      │   • mcp-client (External MCP CRUD)│
+│  • deliverables, resources   │      │   • chat-mentor (Agent+RAG+SSE)   │
+│  • chat_messages             │      │   • gemini-proxy                  │
+│  • push/notification tables  │      │   • knowledge-base (Ingest/Graph) │
+│  • token_usage_logs          │      │   • token-analytics               │
+│  • conversation_memory       │      │   • estimate-duration / roadmap   │
+│  • knowledge_documents/chunks│      │   • send-push-notification        │
+│  • knowledge_entities / rels │      └─────────────────┬─────────────────┘
+│  • entity_chunk_mentions     │                        │
+│  • mcp_server_connections    │                        ▼
+│  • mcp_server_secrets (svc)  │  ┌───────────────────────────────────────┐
+│  • agent_tool_executions     │  │ Shared Services (_shared/services/)   │
+└──────────────────────────────┘  │ • aiWorkflows.ts (Agent+GraphRAG+SSE) │
+                                  │ • agentToolsService.ts (6 Internal +  │
+                                  │   External MCP Tool Wiring)           │
+                                  │ • ragService.ts / usageLedger.ts      │
                                   └─────────────────────┬─────────────────┘
                                                         │
                                                         ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │         Runtime-Agnostic Core (supabase/functions/_shared/core/)        │
-│   • types.ts           — LLMProvider, ModelRouter, TokenManager,        │
-│                          ToolExecutor (MCP-ready), Retriever (GraphRAG) │
+│   • types.ts           — LLMProvider (+tools), ModelRouter, Agent/MCP   │
+│   • agent/             — UnifiedToolRegistry, runControlledAgentLoop,   │
+│                          SSRF Guard, CfWorker Validator, Prompt Fence   │
 │   • models.ts          — Catalog, complexity classifier & routing modes │
 │   • contextOptimizer.ts— AdaptiveTokenManager (dedup, window, chunks)   │
 │   • promptTemplates.ts — Prefix-first templates + baseline reference    │
-│   • rag/ingestion.ts   — Normalization, SHA-256 hash & metadata extract │
-│   • rag/chunking.ts    — Fixed, Recursive, Structure-Aware & Semantic   │
-│   • rag/graphExtractor — Entity, typed relation & chunk mention builder │
-│   • rag/graphRetriever — Multi-hop bidirectional BFS + seed matching    │
-│   • rag/queryRouter.ts — Intent classification (direct/lex/vec/graph)   │
-│   • rag/reranker.ts    — BM25-like + Cosine + Graph MMR + Citations     │
+│   • rag/*              — Ingestion, 4 Chunkers, QueryRouter, GraphRAG   │
 │   • tokenEstimator.ts / benchmark.ts / errors.ts / validation.ts        │
-│   • llm/geminiProvider.ts (Chat + 768d EmbedBatch) & mockProvider.ts    │
-└───────────────────────────────────────┬─────────────────────────────────┘
-                                        │ REST / SSE + embedContent
-                                        ▼
-                       Google Gemini v1beta API (Free Tier)
+│   • llm/geminiProvider.ts (Chat + Tools + EmbedBatch) & mockProvider.ts │
+└───────────────────┬────────────────────────────────────┬────────────────┘
+                    │ REST / SSE + functionDeclarations  │ Streamable HTTP
+                    ▼                                    ▼ (SSRF-guarded)
+       Google Gemini v1beta API (Free Tier)      External HTTPS MCP Servers
 ```
 
 ---
@@ -83,14 +81,14 @@ Milestone AI separates browser UI state, transport/auth wrappers, MCP server ada
 
 ---
 
-## Core Interfaces Ready for Subsequent Phases
+## Core Interfaces & Subsystems
 
-Defined cleanly in `supabase/functions/_shared/core/types.ts` with zero premature database tables or UI chrome:
+Defined cleanly in `supabase/functions/_shared/core/types.ts` with strong contracts across Edge, Node CLI, Browser, and Vitest:
 
-- **`LLMProvider` & `ModelRouter`:** Decouples task execution from Google Gemini (`GeminiProvider`) so tests and benchmarks run offline via `MockLLMProvider`, and future tasks (`summarization`, `query_classification`, `embedding`) route to the lightest viable free-tier model.
-- **`TokenManager` (`AdaptiveTokenManager` & `BaselineTokenManager`):** Parses Gemini `usageMetadata` (`promptTokenCount`, `candidatesTokenCount`, `cachedContentTokenCount`, `thoughtsTokenCount`) with explicit `'provider' | 'estimated'` source attribution. Implemented full Phase 2 optimization: message deduplication, constraint/fact extraction into rolling `conversation_memory`, complexity-scaled sliding-window selection, older-turn compression, prefix-first templates, chunk overlap deduplication, and Supabase Postgres `token_usage_logs` persistence.
+- **`LLMProvider` & `ModelRouter`:** Decouples task execution from Google Gemini (`GeminiProvider` with REST/SSE, `embedBatch`, and native OpenAPI-sanitized `functionDeclarations` tool calling) so tests and benchmarks run offline via `MockLLMProvider`.
+- **`TokenManager` (`AdaptiveTokenManager` & `BaselineTokenManager`):** Parses Gemini `usageMetadata` (`promptTokenCount`, `candidatesTokenCount`, `cachedContentTokenCount`, `thoughtsTokenCount`) with explicit `'provider' | 'estimated'` source attribution. Implements Phase 2 optimization and tracks agent `tool_tokens` inside Postgres `token_usage_logs`.
 - **`ModelRouter` (`DefaultModelRouter` + `classifyQueryComplexity`):** Supports configurable user routing profiles (`auto`, `eco`, `balanced`, `pro`), routes simple queries to `gemini-3.5-flash-lite`, scales `mentor_chat` `maxOutputTokens` by complexity, and skips retired `2.0`/`2.5`/`text-embedding-004` endpoints.
-- **`ToolExecutor`:** Models trust tiers (`internal_read`, `internal_compute`, `external_mcp_read`, `external_mcp_mutating`), schema validation, confirmation gates, and untrusted output marking for Phases 5–6 (MCP server/client & agent loop).
+- **`ToolExecutor` (`UnifiedToolRegistry` + `runControlledAgentLoop` + `clientService`):** Implements Phase 5 MCP Server and Phase 6 External MCP Client (`@modelcontextprotocol/sdk` Streamable HTTP with SSRF guards, isolated `mcp_server_secrets`, `CfWorkerJsonSchemaValidator` argument checks, `ask_every_time` / `trusted_read_only` / `trusted_all` policies, loop/timeout bounds, and `agent_tool_executions` audit logs).
 - **`Retriever` (`AdaptiveRetriever` & `core/rag/*`):** Implements Phase 3 Adaptive Hybrid RAG + Phase 4 Graph-Enhanced Retrieval: 4 configurable chunking strategies, SHA-256 versioning, Postgres `pgvector` (`768`-dim `gemini-embedding-001`) + `tsvector` GIN hybrid RRF, entity & typed relationship indexing (`knowledge_entities`, `knowledge_relationships`, `entity_chunk_mentions`), bounded multi-hop recursive CTE traversal (`traverse_knowledge_graph()` / `traverseGraphInMemory()`), MMR reranking, confidence fallback, and `<knowledge_graph_paths>` + `[1]` citation grounding.
 
 ---

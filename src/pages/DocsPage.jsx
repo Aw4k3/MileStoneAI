@@ -656,6 +656,33 @@ const TECH_ENDPOINTS = [
   -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
   },
+  {
+    name: 'Endpoint 8: External MCP Client & Agent Registry',
+    slug: 'mcp-client',
+    method: 'POST',
+    path: '/functions/v1/mcp-client',
+    model: '@modelcontextprotocol/sdk Client + CfWorkerJsonSchemaValidator',
+    temp: 'N/A',
+    responseMime: 'application/json',
+    description:
+      'Manages user-configured external HTTPS Streamable HTTP MCP connections, SSRF-guarded dynamic tool discovery, isolated credentials, trust policies (ask_every_time, trusted_read_only, trusted_all), and agent tool execution audit logs.',
+    response: {
+      servers: [
+        {
+          name: 'Docs Companion MCP',
+          trustMode: 'trusted_read_only',
+          status: 'connected',
+          hasAuth: true,
+          discoveredTools: [{ name: 'lookup_reference', readOnlyHint: true, enabled: true }],
+        },
+      ],
+      executions: [],
+    },
+    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/mcp-client \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
+  -d '{"action": "list", "payload": {}}'`,
+  },
 ];
 
 const TEAM_MEMBERS = [

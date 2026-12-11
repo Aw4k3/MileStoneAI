@@ -20,6 +20,10 @@ import {
   Trash2,
   AlertCircle,
   BookOpen,
+  Wrench,
+  ChevronDown,
+  ChevronUp,
+  ShieldAlert,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
 import Spinner from '../components/common/Spinner';
@@ -79,20 +83,26 @@ export default function ChatPage() {
   }, [roadmap, milestones, activeMilestone]);
 
   const [useKnowledgeBase, setUseKnowledgeBase] = useState(true);
+  const [agentMode, setAgentMode] = useState('auto');
+  const [expandedTraceMsgId, setExpandedTraceMsgId] = useState(null);
 
   const {
     messages,
     isTyping,
+    agentStatus,
+    pendingConfirmation,
     loading: chatLoading,
     errorMessage,
     sendMessage,
     stopGenerating,
     clearMessages,
     retryLastMessage,
+    respondToToolConfirmation,
   } = useChat(id, roadmapContext, {
     routingMode: settings?.routing_mode,
     optimizationEnabled: settings?.token_optimization_enabled,
     useKnowledgeBase,
+    agentMode,
   });
 
   const [inputText, setInputText] = useState('');
@@ -289,6 +299,21 @@ export default function ChatPage() {
               <span className="hidden md:inline">KB {useKnowledgeBase ? 'On' : 'Off'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setAgentMode((m) => (m === 'off' ? 'auto' : 'off'))}
+              aria-pressed={agentMode !== 'off'}
+              title={agentMode !== 'off' ? 'Agent tool selection & external MCP enabled' : 'Agent tools disabled (direct LLM only)'}
+              className={`h-8 px-2.5 rounded-lg border text-xs font-mono flex items-center gap-1.5 transition-colors ${
+                agentMode !== 'off'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-[#4cc38a]'
+                  : 'bg-[#0b0d14] border-white/[0.08] text-[#7a8296] hover:text-[#eef0f5]'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+              <span className="hidden md:inline">Tools {agentMode !== 'off' ? 'Auto' : 'Off'}</span>
+            </button>
+
             {messages.length > 0 && (
               <button
                 type="button"
@@ -393,6 +418,94 @@ export default function ChatPage() {
                             )}
                         </div>
                       )}
+                      {msg.telemetry?.agent?.usedAgentLoop && (
+                        <div className="mt-2.5 pt-2 border-t border-white/[0.06] space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedTraceMsgId((prev) => (prev === msg.id ? null : msg.id))
+                            }
+                            className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-[#7a8296] hover:text-[#eef0f5] transition-colors"
+                          >
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-[#4cc38a]">
+                              Agent: {msg.telemetry.agent.toolCallsExecuted} tool
+                              {msg.telemetry.agent.toolCallsExecuted === 1 ? '' : 's'}
+                            </span>
+                            {Number(msg.telemetry.agent.externalMcpCalls) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-blue-500/10 border border-blue-500/20 text-blue-400">
+                                {msg.telemetry.agent.externalMcpCalls} MCP
+                              </span>
+                            )}
+                            <span className="tnum">
+                              · {msg.telemetry.agent.iterations} iter
+                              {msg.telemetry.agent.iterations === 1 ? '' : 's'}
+                            </span>
+                            {Number(msg.telemetry.agent.toolTokens) > 0 && (
+                              <span className="tnum">· {msg.telemetry.agent.toolTokens} tool tok</span>
+                            )}
+                            {expandedTraceMsgId === msg.id ? (
+                              <ChevronUp className="w-3 h-3" strokeWidth={1.5} />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" strokeWidth={1.5} />
+                            )}
+                          </button>
+
+                          {expandedTraceMsgId === msg.id &&
+                            Array.isArray(msg.telemetry.agent.traces) &&
+                            msg.telemetry.agent.traces.length > 0 && (
+                              <div className="space-y-1.5 pt-1">
+                                {msg.telemetry.agent.traces.map((tr) => (
+                                  <div
+                                    key={`${tr.step}-${tr.qualifiedName}`}
+                                    className="p-2 rounded-lg bg-[#11141c] border border-white/[0.08] text-[10px] font-mono space-y-0.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-[#7a8296] tnum">#{tr.step}</span>
+                                        <span className="text-[#eef0f5] font-medium">
+                                          {tr.toolName}
+                                        </span>
+                                        <span
+                                          className={`px-1 py-0.2 rounded ${
+                                            tr.source === 'external_mcp'
+                                              ? 'bg-blue-500/10 text-blue-400'
+                                              : 'bg-white/[0.06] text-[#a3a9b8]'
+                                          }`}
+                                        >
+                                          {tr.source === 'external_mcp'
+                                            ? tr.serverName || 'External MCP'
+                                            : 'Internal'}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-2 tnum">
+                                        <span
+                                          className={
+                                            tr.status === 'success'
+                                              ? 'text-[#4cc38a]'
+                                              : tr.status === 'confirmation_required' || tr.status === 'denied'
+                                              ? 'text-amber-300'
+                                              : 'text-rose-300'
+                                          }
+                                        >
+                                          {tr.status}
+                                        </span>
+                                        <span className="text-[#7a8296]">{tr.latencyMs}ms</span>
+                                      </div>
+                                    </div>
+                                    {tr.argsSummary && (
+                                      <p className="text-[#7a8296] truncate">args: {tr.argsSummary}</p>
+                                    )}
+                                    {(tr.resultSummary || tr.error) && (
+                                      <p className={tr.error ? 'text-rose-300' : 'text-[#a3a9b8] line-clamp-2'}>
+                                        {tr.error || tr.resultSummary}
+                                      </p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                        </div>
+                      )}
                     </>
                   )}
 
@@ -464,6 +577,56 @@ export default function ChatPage() {
             );
           })}
 
+          {pendingConfirmation && !isTyping && (
+            <div
+              className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3 text-xs"
+              role="region"
+              aria-label="External MCP tool confirmation"
+            >
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
+                <div className="min-w-0 space-y-1 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-[#eef0f5]">
+                      Approve external MCP tool call?
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-[#0b0d14] border border-white/[0.1] font-mono text-[10px] text-amber-300">
+                      {pendingConfirmation.serverName || 'MCP'} · {pendingConfirmation.toolName}
+                    </span>
+                  </div>
+                  <p className="text-[#a3a9b8] leading-relaxed">
+                    {pendingConfirmation.reason}
+                  </p>
+                  <pre className="p-2.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] font-mono text-[11px] text-[#a3a9b8] overflow-x-auto max-h-32">
+                    {JSON.stringify(pendingConfirmation.args || {}, null, 2)}
+                  </pre>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Link
+                  to="/settings"
+                  className="text-[11px] font-mono text-[#7a8296] hover:text-[#eef0f5] mr-auto"
+                >
+                  Manage trust policy →
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => respondToToolConfirmation(false)}
+                  className="btn-secondary text-xs h-8 px-3"
+                >
+                  Deny Tool
+                </button>
+                <button
+                  type="button"
+                  onClick={() => respondToToolConfirmation(true)}
+                  className="btn-primary text-xs h-8 px-3.5"
+                >
+                  Approve &amp; Run Tool
+                </button>
+              </div>
+            </div>
+          )}
+
           {isTyping && messages[messages.length - 1]?.role !== 'assistant' && (
             <div className="flex gap-3 justify-start">
               <div className="w-7 h-7 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
@@ -471,7 +634,7 @@ export default function ChatPage() {
               </div>
               <div className="bg-[#0b0d14] border border-white/[0.08] rounded-xl px-4 py-3 flex items-center gap-2 text-xs font-mono text-[#7a8296]">
                 <Spinner size="sm" />
-                <span>Thinking…</span>
+                <span>{agentStatus || 'Thinking…'}</span>
               </div>
             </div>
           )}

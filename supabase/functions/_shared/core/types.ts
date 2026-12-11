@@ -55,9 +55,28 @@ export interface TokenUsageBreakdown {
   estimatedCostUsd: number;
 }
 
+export interface LLMToolDeclaration {
+  name: string;
+  description: string;
+  parameters: JsonSchemaObject;
+}
+
+export interface LLMToolCall {
+  id?: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface LLMToolResultPart {
+  name: string;
+  response: Record<string, unknown>;
+}
+
 export interface ChatTurnMessage {
   role: 'user' | 'model';
   text: string;
+  toolCalls?: LLMToolCall[];
+  toolResults?: LLMToolResultPart[];
 }
 
 export interface LLMGenerateRequest {
@@ -68,6 +87,7 @@ export interface LLMGenerateRequest {
   temperature?: number;
   maxOutputTokens?: number;
   expectJson?: boolean;
+  tools?: LLMToolDeclaration[];
   preferredModel?: string;
   modelTier?: ModelTier | 'auto';
   routingMode?: RoutingMode;
@@ -83,6 +103,7 @@ export interface LLMGenerateResponse {
   attemptErrors: string[];
   latencyMs: number;
   usage: TokenUsageBreakdown;
+  toolCalls?: LLMToolCall[];
 }
 
 export interface LLMStreamChunk {
@@ -417,4 +438,95 @@ export interface TokenManager {
   estimateTextTokens(text: string): number;
   parseProviderUsage(rawUsage: unknown, modelId: string): TokenUsageBreakdown;
   optimizeContext(input: ContextOptimizationInput): ContextOptimizationResult;
+}
+
+// ---------------------------------------------------------------------------
+// MCP Client & Controlled Agent Contracts (Phase 6)
+// ---------------------------------------------------------------------------
+
+export type ExternalMcpTrustMode =
+  | 'ask_every_time'
+  | 'trusted_read_only'
+  | 'trusted_all'
+  | 'disabled';
+
+export interface ExternalMcpToolDescriptor {
+  name: string;
+  qualifiedName: string;
+  description: string;
+  inputSchema: JsonSchemaObject;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  enabled: boolean;
+}
+
+export interface ExternalMcpServerRecord {
+  id: string;
+  userId: string;
+  name: string;
+  slug: string;
+  endpointUrl: string;
+  transportType: 'streamable_http';
+  trustMode: ExternalMcpTrustMode;
+  enabled: boolean;
+  status: 'pending' | 'connected' | 'error' | 'disabled';
+  lastError?: string;
+  lastDiscoveredAt?: string | null;
+  discoveredTools: ExternalMcpToolDescriptor[];
+  hasAuth: boolean;
+  authHeaderName: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type AgentTraceStatus =
+  | 'success'
+  | 'error'
+  | 'timeout'
+  | 'denied'
+  | 'confirmation_required';
+
+export interface AgentToolTraceEntry {
+  step: number;
+  toolName: string;
+  qualifiedName: string;
+  source: 'internal' | 'external_mcp';
+  serverId?: string;
+  serverName?: string;
+  trustLevel: ToolTrustLevel;
+  status: AgentTraceStatus;
+  latencyMs: number;
+  argsSummary?: string;
+  resultSummary?: string;
+  error?: string;
+}
+
+export interface PendingToolConfirmation {
+  confirmationId: string;
+  toolName: string;
+  qualifiedName: string;
+  serverId?: string;
+  serverName?: string;
+  trustLevel: ToolTrustLevel;
+  args: Record<string, unknown>;
+  reason: string;
+}
+
+export interface ConfirmedToolDecision {
+  confirmationId: string;
+  qualifiedName: string;
+  approved: boolean;
+  args?: Record<string, unknown>;
+}
+
+export interface AgentExecutionSummary {
+  usedAgentLoop: boolean;
+  iterations: number;
+  toolCallsExecuted: number;
+  externalMcpCalls: number;
+  selectionReason?: string;
+  traces: AgentToolTraceEntry[];
+  pendingConfirmation?: PendingToolConfirmation;
+  abortedReason?: string;
+  toolTokens: number;
 }

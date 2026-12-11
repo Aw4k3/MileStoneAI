@@ -91,6 +91,8 @@ export function useSettings() {
     if (!isSupabaseConfigured || !user) return;
 
     const ops = await Promise.all([
+      supabase.from('agent_tool_executions').delete().eq('user_id', user.id),
+      supabase.from('mcp_server_connections').delete().eq('user_id', user.id),
       supabase.from('chat_messages').delete().eq('user_id', user.id),
       supabase.from('conversation_memory').delete().eq('user_id', user.id),
       supabase.from('entity_chunk_mentions').delete().eq('user_id', user.id),

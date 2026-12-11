@@ -25,6 +25,7 @@ import {
 import Layout from '../components/common/Layout';
 import Modal from '../components/common/Modal';
 import Spinner from '../components/common/Spinner';
+import McpServersPanel from '../components/settings/McpServersPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { usePWA } from '../contexts/PWAContext';
@@ -768,6 +769,9 @@ export default function SettingsPage() {
             Every tool &amp; resource validates input schemas via Zod and isolates tenant records using Supabase JWT + Postgres RLS. Server API keys are never returned to MCP clients.
           </p>
         </div>
+
+        {/* 4c. External MCP Servers (Agent Client) */}
+        <McpServersPanel />
 
         {/* 5. Danger Zone */}
         <div className="p-5 sm:p-6 rounded-xl bg-rose-950/10 border border-rose-500/20">

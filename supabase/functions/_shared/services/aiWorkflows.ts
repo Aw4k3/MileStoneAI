@@ -1,6 +1,11 @@
 // supabase/functions/_shared/services/aiWorkflows.ts
 // Transport-independent domain workflows for curriculum estimation, compilation, mentor chat, quizzes, and rebalancing.
 
+import {
+  runControlledAgentLoop,
+  shouldInvokeAgentLoop,
+} from '../core/agent/agentOrchestrator.ts';
+import type { UnifiedToolRegistry } from '../core/agent/toolRegistry.ts';
 import { AdaptiveTokenManager, buildLlmSummaryPrompt } from '../core/contextOptimizer.ts';
 import { AppError, type StructuredLogger } from '../core/errors.ts';
 import {
@@ -18,10 +23,13 @@ import {
 import { assembleGroundedContext } from '../core/rag/reranker.ts';
 import { estimateTextTokens } from '../core/tokenEstimator.ts';
 import type {
+  AgentExecutionSummary,
   CapabilityTask,
   ChatTurnMessage,
   CitationReference,
+  ConfirmedToolDecision,
   ContextMessageInput,
+  ExternalMcpServerRecord,
   GraphPathTrace,
   LLMProvider,
   ModelRouter,
@@ -36,6 +44,8 @@ import {
   parsePlainObject,
   requireNonEmptyString,
 } from '../core/validation.ts';
+import { recordAgentToolExecutions, type McpOutboundOptions } from '../mcp/clientService.ts';
+import { buildMilestoneToolRegistry } from './agentToolsService.ts';
 import { AdaptiveRetriever } from './ragService.ts';
 import {
   loadConversationMemory,
@@ -53,6 +63,11 @@ export interface WorkflowDeps {
   logger?: StructuredLogger;
   tokenManager?: TokenManager;
   retriever?: Retriever;
+  registry?: UnifiedToolRegistry;
+  externalServers?: ExternalMcpServerRecord[];
+  secretsByServerId?: Map<string, string>;
+  mcpOutboundOptions?: McpOutboundOptions;
+  agentMode?: 'auto' | 'always' | 'off';
   db?: DbClientLike | null;
   userId?: string;
   requestId?: string;
@@ -849,6 +864,8 @@ async function prepareOptimizedMentorContext(
   return {
     roadmapId,
     priorMemory,
+    latestUserQuery,
+    roadmapContext: promptPair.context,
     optResult: {
       ...optResult,
       systemInstruction: systemInstructionWithRag,
@@ -860,27 +877,76 @@ async function prepareOptimizedMentorContext(
   };
 }
 
-export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown) {
-  const payload = parsePlainObject(rawPayload);
-  const prepared = await prepareOptimizedMentorContext(deps, payload);
+function parseConfirmedToolDecision(raw: unknown): ConfirmedToolDecision | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const qualifiedName = String(obj.qualifiedName ?? obj.toolName ?? '').trim();
+  const confirmationId = String(obj.confirmationId ?? '').trim();
+  if (!qualifiedName || !confirmationId || typeof obj.approved !== 'boolean') return null;
+  return {
+    confirmationId,
+    qualifiedName,
+    approved: obj.approved,
+    args:
+      obj.args && typeof obj.args === 'object' && !Array.isArray(obj.args)
+        ? (obj.args as Record<string, unknown>)
+        : {},
+  };
+}
 
-  const res = await deps.provider.generate({
-    task: 'mentor_chat',
-    messages: prepared.optResult.messages,
-    systemInstruction: prepared.optResult.systemInstruction,
-    expectJson: false,
-    preferredModel: typeof payload.model === 'string' ? payload.model : undefined,
-    modelTier:
-      prepared.routingMode === 'auto'
-        ? resolveModelTierName(String(payload.model || payload.gemini_model || 'flash'))
-        : undefined,
-    routingMode: prepared.routingMode,
-    complexity: prepared.complexity,
-    timeoutMs: 15000,
+async function evaluateMentorAgentPlan(
+  deps: WorkflowDeps,
+  payload: Record<string, unknown>,
+  prepared: Awaited<ReturnType<typeof prepareOptimizedMentorContext>>
+) {
+  const agentModeRaw = String(payload.agentMode ?? deps.agentMode ?? 'auto').trim();
+  const agentMode =
+    agentModeRaw === 'off' || agentModeRaw === 'always' ? agentModeRaw : 'auto';
+  const confirmedDecision = parseConfirmedToolDecision(payload.confirmedToolCall);
+
+  if (agentMode === 'off') {
+    return { invoke: false as const, reason: 'agent_disabled', confirmedDecision };
+  }
+
+  const registry =
+    deps.registry ??
+    (await buildMilestoneToolRegistry({
+      db: deps.db,
+      userId: deps.userId,
+      provider: deps.provider,
+      retriever: deps.retriever,
+      logger: deps.logger,
+      roadmapId: prepared.roadmapId,
+      roadmapContext: prepared.roadmapContext,
+      externalServers: deps.externalServers,
+      secretsByServerId: deps.secretsByServerId,
+      mcpOutboundOptions: deps.mcpOutboundOptions,
+      useKnowledgeBase: payload.useKnowledgeBase !== false,
+    }));
+
+  const decision = shouldInvokeAgentLoop({
+    query: prepared.latestUserQuery,
+    agentMode,
+    hasExternalTools: registry.hasExternalTools(),
+    confirmedDecision,
   });
 
-  const usage = enrichUsageBreakdown(res.usage, {
+  return {
+    invoke: decision.invoke,
+    reason: decision.reason,
+    registry,
+    confirmedDecision,
+  };
+}
+
+function buildFinalizedUsageAndMeta(
+  rawUsage: TokenUsageBreakdown,
+  prepared: Awaited<ReturnType<typeof prepareOptimizedMentorContext>>,
+  toolTokens = 0
+) {
+  const usage = enrichUsageBreakdown(rawUsage, {
     ...prepared.optResult.breakdown,
+    toolTokens: (rawUsage.toolTokens ?? 0) + toolTokens,
     baselineInputTokens: prepared.optResult.baselineInputTokens,
     estimatedSavedTokens: prepared.optResult.estimatedSavedTokens,
   });
@@ -893,17 +959,94 @@ export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown
     summaryApplied: prepared.optResult.optimizationStats.summaryApplied,
     factsPreservedCount: prepared.optResult.optimizationStats.factsPreservedCount,
   });
+  return { usage, optimization };
+}
 
-  await logTaskTelemetry(deps, {
+export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown) {
+  const payload = parsePlainObject(rawPayload);
+  const requestId = makeRequestId(deps.requestId);
+  const scopedDeps: WorkflowDeps = { ...deps, requestId };
+  const prepared = await prepareOptimizedMentorContext(scopedDeps, payload);
+  const agentPlan = await evaluateMentorAgentPlan(scopedDeps, payload, prepared);
+
+  const preferredModel = typeof payload.model === 'string' ? payload.model : undefined;
+  let content = '';
+  let modelUsed = '';
+  let rawUsage: TokenUsageBreakdown;
+  let latencyMs = 0;
+  let agentSummary: AgentExecutionSummary | undefined;
+
+  if (agentPlan.invoke && agentPlan.registry) {
+    const startedAt = Date.now();
+    const agentRes = await runControlledAgentLoop({
+      provider: scopedDeps.provider,
+      registry: agentPlan.registry,
+      systemInstruction: prepared.optResult.systemInstruction,
+      messages: prepared.optResult.messages,
+      query: prepared.latestUserQuery,
+      userId: scopedDeps.userId || 'anonymous',
+      requestId,
+      routingMode: prepared.routingMode,
+      complexity: prepared.complexity,
+      preferredModel,
+      confirmedDecision: agentPlan.confirmedDecision,
+      logger: scopedDeps.logger,
+    });
+    content = agentRes.finalText;
+    modelUsed = agentRes.modelUsed;
+    rawUsage = agentRes.usage;
+    latencyMs = Date.now() - startedAt;
+    agentSummary = { ...agentRes.agent, selectionReason: agentPlan.reason };
+  } else {
+    const res = await scopedDeps.provider.generate({
+      task: 'mentor_chat',
+      messages: prepared.optResult.messages,
+      systemInstruction: prepared.optResult.systemInstruction,
+      expectJson: false,
+      preferredModel,
+      modelTier:
+        prepared.routingMode === 'auto'
+          ? resolveModelTierName(String(payload.model || payload.gemini_model || 'flash'))
+          : undefined,
+      routingMode: prepared.routingMode,
+      complexity: prepared.complexity,
+      timeoutMs: 15000,
+    });
+    content = res.text;
+    modelUsed = res.modelUsed;
+    rawUsage = res.usage;
+    latencyMs = res.latencyMs;
+  }
+
+  const { usage, optimization } = buildFinalizedUsageAndMeta(
+    rawUsage,
+    prepared,
+    agentSummary?.toolTokens ?? 0
+  );
+
+  await logTaskTelemetry(scopedDeps, {
     action: 'mentor_chat',
     roadmapId: prepared.roadmapId,
-    modelUsed: res.modelUsed,
+    modelUsed,
     usage,
-    latencyMs: res.latencyMs,
+    latencyMs,
     optimization,
   });
 
-  await maybeRefreshConversationMemory(deps, {
+  if (agentSummary && agentSummary.traces.length > 0 && scopedDeps.userId) {
+    await recordAgentToolExecutions(
+      scopedDeps.db,
+      {
+        userId: scopedDeps.userId,
+        roadmapId: prepared.roadmapId,
+        requestId,
+        traces: agentSummary.traces,
+      },
+      scopedDeps.logger
+    );
+  }
+
+  await maybeRefreshConversationMemory(scopedDeps, {
     roadmapId: prepared.roadmapId,
     priorMemory: prepared.priorMemory,
     memorySummary: prepared.optResult.memorySummary,
@@ -913,11 +1056,12 @@ export async function mentorChatWorkflow(deps: WorkflowDeps, rawPayload: unknown
   });
 
   return {
-    content: res.text,
-    model_used: res.modelUsed,
+    content,
+    model_used: modelUsed,
     usage,
     optimization,
     ...(prepared.retrievalMeta ? { retrieval: prepared.retrievalMeta } : {}),
+    ...(agentSummary ? { agent: agentSummary } : {}),
   };
 }
 
@@ -1047,6 +1191,50 @@ JSON: {"message":"Brief schedule summary","adjusted_milestones":[{"id":"exact-id
   return { ...parsed, model_used: res.modelUsed, usage, optimization };
 }
 
+async function persistMentorPostTurn(
+  deps: WorkflowDeps,
+  prepared: Awaited<ReturnType<typeof prepareOptimizedMentorContext>>,
+  params: {
+    requestId: string;
+    modelUsed: string;
+    usage: TokenUsageBreakdown;
+    latencyMs: number;
+    optimization: WorkflowOptimizationMeta;
+    agentSummary?: AgentExecutionSummary;
+  }
+) {
+  await Promise.allSettled([
+    logTaskTelemetry(deps, {
+      action: 'mentor_chat',
+      roadmapId: prepared.roadmapId,
+      modelUsed: params.modelUsed,
+      usage: params.usage,
+      latencyMs: params.latencyMs,
+      optimization: params.optimization,
+    }),
+    params.agentSummary && params.agentSummary.traces.length > 0 && deps.userId
+      ? recordAgentToolExecutions(
+          deps.db,
+          {
+            userId: deps.userId,
+            roadmapId: prepared.roadmapId,
+            requestId: params.requestId,
+            traces: params.agentSummary.traces,
+          },
+          deps.logger
+        )
+      : Promise.resolve(),
+    maybeRefreshConversationMemory(deps, {
+      roadmapId: prepared.roadmapId,
+      priorMemory: prepared.priorMemory,
+      memorySummary: prepared.optResult.memorySummary,
+      preservedFacts: prepared.optResult.preservedFacts,
+      prunedMessages: prepared.optResult.prunedMessages,
+      summaryUpdateNeeded: prepared.optResult.optimizationStats.summaryUpdateNeeded,
+    }),
+  ]);
+}
+
 export async function createMentorSseStream(
   deps: WorkflowDeps,
   rawPayload: unknown,
@@ -1055,19 +1243,15 @@ export async function createMentorSseStream(
   stream: ReadableStream<Uint8Array>;
   modelUsed: string;
 }> {
-  if (typeof deps.provider.generateStream !== 'function') {
-    throw new AppError({
-      code: 'CONFIGURATION_ERROR',
-      message: 'Configured LLMProvider does not support streaming.',
-    });
-  }
-
   const payload = parsePlainObject(rawPayload);
+  const requestId = makeRequestId(deps.requestId);
   const effectiveDeps: WorkflowDeps = {
     ...deps,
+    requestId,
     userId: deps.userId || options.userId,
   };
   const prepared = await prepareOptimizedMentorContext(effectiveDeps, payload);
+  const agentPlan = await evaluateMentorAgentPlan(effectiveDeps, payload, prepared);
 
   const router: ModelRouter = deps.router ?? new DefaultModelRouter();
   const selection = router.selectModels({
@@ -1077,7 +1261,130 @@ export async function createMentorSseStream(
     complexity: prepared.complexity,
   });
 
+  const encoder = new TextEncoder();
   const startedAt = Date.now();
+
+  // Branch A: Controlled Agentic Loop (stream status frames + synthesized answer + trace telemetry)
+  if (agentPlan.invoke && agentPlan.registry) {
+    const streamAbort = new AbortController();
+    const onExternalAbort = () => streamAbort.abort();
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let closed = false;
+        try {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({
+                type: 'agent_status',
+                status: 'Evaluating tool plan…',
+              })}\n\n`
+            )
+          );
+
+          const agentRes = await runControlledAgentLoop({
+            provider: effectiveDeps.provider,
+            registry: agentPlan.registry!,
+            systemInstruction: prepared.optResult.systemInstruction,
+            messages: prepared.optResult.messages,
+            query: prepared.latestUserQuery,
+            userId: effectiveDeps.userId || 'anonymous',
+            requestId,
+            routingMode: prepared.routingMode,
+            complexity: prepared.complexity,
+            preferredModel: typeof payload.model === 'string' ? payload.model : undefined,
+            confirmedDecision: agentPlan.confirmedDecision,
+            signal: streamAbort.signal,
+            logger: effectiveDeps.logger,
+            onStatusUpdate: (statusText) => {
+              if (closed) return;
+              try {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ type: 'agent_status', status: statusText })}\n\n`
+                  )
+                );
+              } catch {
+                // ignore stream closed mid-status
+              }
+            },
+          });
+
+          const agentSummary: AgentExecutionSummary = {
+            ...agentRes.agent,
+            selectionReason: agentPlan.reason,
+          };
+          const { usage, optimization } = buildFinalizedUsageAndMeta(
+            agentRes.usage,
+            prepared,
+            agentSummary.toolTokens
+          );
+          const latencyMs = Date.now() - startedAt;
+
+          if (!closed) {
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ chunk: agentRes.finalText })}\n\n`)
+            );
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({
+                  type: 'telemetry',
+                  model_used: agentRes.modelUsed,
+                  usage,
+                  optimization,
+                  agent: agentSummary,
+                  ...(prepared.retrievalMeta ? { retrieval: prepared.retrievalMeta } : {}),
+                })}\n\n`
+              )
+            );
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            closed = true;
+            controller.close();
+          }
+
+          await persistMentorPostTurn(effectiveDeps, prepared, {
+            requestId,
+            modelUsed: agentRes.modelUsed,
+            usage,
+            latencyMs,
+            optimization,
+            agentSummary,
+          });
+        } catch (err) {
+          effectiveDeps.logger?.warn('agent_mentor_stream_error', {
+            userId: effectiveDeps.userId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          if (!closed) {
+            try {
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+            } catch {
+              // ignore already closed
+            }
+            closed = true;
+          }
+        } finally {
+          options.signal?.removeEventListener('abort', onExternalAbort);
+        }
+      },
+      cancel() {
+        streamAbort.abort();
+      },
+    });
+
+    return { stream, modelUsed: selection.primaryModel };
+  }
+
+  // Branch B: Standard Low-Latency SSE Token Streaming (zero extra tool calls)
+  if (typeof deps.provider.generateStream !== 'function') {
+    throw new AppError({
+      code: 'CONFIGURATION_ERROR',
+      message: 'Configured LLMProvider does not support streaming.',
+    });
+  }
+
   const asyncStream = deps.provider.generateStream({
     task: 'mentor_chat',
     messages: prepared.optResult.messages,
@@ -1094,7 +1401,6 @@ export async function createMentorSseStream(
   // Prime first step before returning HTTP 200 so upstream connection failure returns 502 cleanly
   const firstStep = await iterator.next();
   let modelUsed = firstStep.value?.modelUsed || selection.primaryModel;
-  const encoder = new TextEncoder();
   let closed = false;
   let lastUsage: TokenUsageBreakdown | undefined = firstStep.value?.usage;
   let firstChunkPending = !firstStep.done && Boolean(firstStep.value?.chunk);
@@ -1111,26 +1417,12 @@ export async function createMentorSseStream(
       estimatedCostUsd: 0,
     };
 
-    const enrichedUsage = enrichUsageBreakdown(rawUsage, {
-      ...prepared.optResult.breakdown,
-      baselineInputTokens: prepared.optResult.baselineInputTokens,
-      estimatedSavedTokens: prepared.optResult.estimatedSavedTokens,
-    });
-    const optimization = buildOptimizationMeta(enrichedUsage, {
-      optimizationEnabled: prepared.optimizationEnabled,
-      complexity: prepared.complexity,
-      routingMode: prepared.routingMode,
-      prunedTurns: prepared.optResult.optimizationStats.prunedTurns,
-      dedupedTurns: prepared.optResult.optimizationStats.dedupedTurns,
-      summaryApplied: prepared.optResult.optimizationStats.summaryApplied,
-      factsPreservedCount: prepared.optResult.optimizationStats.factsPreservedCount,
-    });
-
+    const { usage, optimization } = buildFinalizedUsageAndMeta(rawUsage, prepared);
     const latencyMs = Date.now() - startedAt;
     deps.logger?.info('mentor_stream_completed', {
       userId: effectiveDeps.userId,
       modelUsed,
-      usage: enrichedUsage,
+      usage,
       optimization,
     });
 
@@ -1139,7 +1431,7 @@ export async function createMentorSseStream(
         `data: ${JSON.stringify({
           type: 'telemetry',
           model_used: modelUsed,
-          usage: enrichedUsage,
+          usage,
           optimization,
           ...(prepared.retrievalMeta ? { retrieval: prepared.retrievalMeta } : {}),
         })}\n\n`
@@ -1149,25 +1441,13 @@ export async function createMentorSseStream(
     closed = true;
     controller.close();
 
-    // Persist telemetry + rolling conversation memory after flushing stream
-    await Promise.allSettled([
-      logTaskTelemetry(effectiveDeps, {
-        action: 'mentor_chat',
-        roadmapId: prepared.roadmapId,
-        modelUsed,
-        usage: enrichedUsage,
-        latencyMs,
-        optimization,
-      }),
-      maybeRefreshConversationMemory(effectiveDeps, {
-        roadmapId: prepared.roadmapId,
-        priorMemory: prepared.priorMemory,
-        memorySummary: prepared.optResult.memorySummary,
-        preservedFacts: prepared.optResult.preservedFacts,
-        prunedMessages: prepared.optResult.prunedMessages,
-        summaryUpdateNeeded: prepared.optResult.optimizationStats.summaryUpdateNeeded,
-      }),
-    ]);
+    await persistMentorPostTurn(effectiveDeps, prepared, {
+      requestId,
+      modelUsed,
+      usage,
+      latencyMs,
+      optimization,
+    });
   };
 
   const stream = new ReadableStream<Uint8Array>({
