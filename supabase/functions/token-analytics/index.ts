@@ -5,7 +5,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { runTokenOptimizationBenchmarkSuite } from "../_shared/core/benchmark.ts";
 import { createLogger } from "../_shared/core/errors.ts";
 import { runFullEvaluationSuite } from "../_shared/core/evaluation/runner.ts";
-import { clampInt, parsePlainObject } from "../_shared/core/validation.ts";
+import { clampInt } from "../_shared/core/validation.ts";
 import {
   buildPlatformObservabilityBundle,
   persistEvaluationRun,
@@ -14,7 +14,13 @@ import {
   type RetrievalLogRow,
 } from "../_shared/services/observabilityService.ts";
 import type { TokenLogRow } from "../_shared/services/usageLedger.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("token-analytics");
 
@@ -35,7 +41,11 @@ serve(async (req: Request) => {
   }
 
   try {
-    const body = parsePlainObject(await req.json().catch(() => ({})));
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders, { allowEmpty: true });
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const action = typeof body.action === "string" ? body.action.trim() : "summary";
 
     if (action === "benchmark") {
@@ -134,11 +144,6 @@ serve(async (req: Request) => {
       corsHeaders
     );
   } catch (error) {
-    logger.error("token_analytics_error", { error });
-    return jsonResponse(
-      { error: error instanceof Error ? error.message : "Internal server error" },
-      500,
-      corsHeaders
-    );
+    return handleEdgeError(error, logger, "token_analytics_error", corsHeaders, "Internal server error");
   }
 });

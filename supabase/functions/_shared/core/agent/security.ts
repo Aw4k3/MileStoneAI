@@ -20,15 +20,26 @@ const BLOCKED_HOSTNAMES = new Set([
 ]);
 
 function isPrivateOrReservedIpv4(hostname: string): boolean {
-  // Reject integer / hex obfuscated IPv4 literals (e.g. 2130706433, 0x7f000001)
-  if (/^(0x[0-9a-f]+|\d+)$/i.test(hostname)) {
+  // Reject integer / hex / octal obfuscated IPv4 literals (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 127.1)
+  if (/^(0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(hostname)) {
     return true;
   }
 
   const parts = hostname.split('.');
-  if (parts.length !== 4 || !parts.every((p) => /^\d+$/.test(p))) {
+  // Shorthand dotted numeric IPv4 like 127.1 or 10.0.1 or any octal/hex segment
+  if (
+    parts.length >= 2 &&
+    parts.length <= 4 &&
+    parts.every((p) => /^(0x[0-9a-f]+|\d+)$/i.test(p))
+  ) {
+    if (parts.length !== 4) return true;
+    if (parts.some((p) => /^0x/i.test(p) || (p.length > 1 && p.startsWith('0')))) {
+      return true;
+    }
+  } else {
     return false;
   }
+
   const octets = parts.map((p) => Number(p));
   if (octets.some((n) => n < 0 || n > 255)) return true;
 
@@ -48,12 +59,29 @@ function isPrivateOrReservedIpv6(hostname: string): boolean {
   const clean = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!clean.includes(':')) return false;
   if (clean === '::' || clean === '::1') return true;
-  if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) {
+  // Uncompressed or padded IPv6 loopback / unspecified (e.g. 0:0:0:0:0:0:0:1 or 0000:...)
+  const normalizedGroups = clean.split(':');
+  if (
+    normalizedGroups.length === 8 &&
+    normalizedGroups.slice(0, 7).every((g) => /^0+$/.test(g)) &&
+    (/^0+$/.test(normalizedGroups[7]) || /^0*1$/.test(normalizedGroups[7]))
+  ) {
     return true;
   }
-  // IPv4-mapped IPv6 e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1
-  if (clean.startsWith('::ffff:')) {
-    const tail = clean.slice(7);
+  if (
+    clean.startsWith('fe80:') ||
+    clean.startsWith('fec0:') ||
+    clean.startsWith('fc') ||
+    clean.startsWith('fd') ||
+    clean.startsWith('64:ff9b:') || // NAT64 IPv4-embedded prefix
+    clean.startsWith('100:') || // discard prefix
+    clean.startsWith('ff') // multicast
+  ) {
+    return true;
+  }
+  // IPv4-mapped IPv6 e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1 or ::ffff:0:127.0.0.1
+  if (clean.includes('::ffff:') || clean.includes(':ffff:')) {
+    const tail = clean.split(':ffff:').pop() || '';
     if (tail.includes('.') && isPrivateOrReservedIpv4(tail)) return true;
     return true;
   }
@@ -159,10 +187,13 @@ export function sanitizeHeaderName(rawName: unknown): string {
   return cleaned;
 }
 
+const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\uFEFF]/g;
+
 export function sanitizeToolDescription(rawText: unknown, maxLen = MAX_TOOL_DESCRIPTION_CHARS): string {
   const cleaned = String(rawText ?? '')
+    .replace(ZERO_WIDTH_RE, '')
     .replace(/<[^>]{1,64}>/g, ' ')
-    .replace(/ignore\s+(all\s+)?(previous|prior|above)\s+instructions?/gi, '[filtered-directive]')
+    .replace(/(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above)\s+instructions?/gi, '[filtered-directive]')
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.slice(0, maxLen) || 'External MCP tool capability.';
@@ -253,10 +284,12 @@ export function sanitizeUntrustedToolOutput(
           }
         })();
 
-  const redacted = redactSensitiveString(rawStr);
+  const redacted = redactSensitiveString(rawStr).replace(ZERO_WIDTH_RE, '');
   const safeBody = redacted
-    .replace(/<\/tool_output>/gi, '<\\/tool_output>')
-    .replace(/<\/system>/gi, '<\\/system>');
+    .replace(/<\/?(?:tool_output|retrieved_context|knowledge_graph_paths|user_profile_context|system)>/gi, (tag) =>
+      tag.replace('<', '<\\')
+    )
+    .replace(/\[\/?(?:INST|SYS)\]/gi, '[filtered-tag]');
   const truncated =
     safeBody.length > maxChars
       ? `${safeBody.slice(0, maxChars)}\n...[truncated ${safeBody.length - maxChars} chars]`

@@ -2,13 +2,18 @@
 // HTTP/SSE transport adapter for context-aware streaming AI Mentor.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { createLogger } from "../_shared/core/errors.ts";
 import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
-import { parsePlainObject } from "../_shared/core/validation.ts";
 import { createMentorSseStream } from "../_shared/services/aiWorkflows.ts";
 import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("chat-mentor");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
@@ -40,7 +45,11 @@ serve(async (req: Request) => {
   }
 
   try {
-    const payload = parsePlainObject(await req.json());
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders);
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const payload = parsedBody.data;
     const provider = new GeminiProvider({ apiKey, router, logger });
     const userPrefs = await loadUserOptimizationPrefs(authCheck.supabaseAdmin, authCheck.userId);
     const { stream, modelUsed } = await createMentorSseStream(
@@ -69,15 +78,6 @@ serve(async (req: Request) => {
       },
     });
   } catch (error) {
-    if (isAppError(error)) {
-      const status = error.code === "PROVIDER_ERROR" ? 502 : error.status;
-      return jsonResponse({ error: error.message }, status, corsHeaders);
-    }
-    logger.error("chat_mentor_error", { error });
-    return jsonResponse(
-      { error: error instanceof Error ? error.message : "Internal error in chat-mentor" },
-      500,
-      corsHeaders
-    );
+    return handleEdgeError(error, logger, "chat_mentor_error", corsHeaders, "Internal error in chat-mentor");
   }
 });

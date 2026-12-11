@@ -1,53 +1,52 @@
 // supabase/functions/_shared/security.ts
-// Shared CORS restriction, Supabase JWT authentication, and per-user rate guard
+// Shared CORS restriction, payload size guard, Supabase JWT authentication, and per-user rate guard.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  buildHardenedCorsHeaders,
+  buildJsonResponse,
+  DEFAULT_MAX_REQUEST_BYTES,
+  handleEdgeError,
+  MAX_INGEST_REQUEST_BYTES,
+  readJsonObjectWithLimit,
+} from "./core/requestSecurity.ts";
+
+export {
+  DEFAULT_MAX_REQUEST_BYTES,
+  handleEdgeError,
+  MAX_INGEST_REQUEST_BYTES,
+  readJsonObjectWithLimit,
+};
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
-
-const ALLOWED_ORIGINS = new Set([
-  "https://milestonegen.vercel.app",
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-  "http://localhost:4173",
-  "http://127.0.0.1:4173",
-]);
+const ALLOWED_EXTRA_ORIGINS = Deno.env.get("ALLOWED_EXTRA_ORIGINS") || "";
 
 // Best-effort in-isolate sliding-window rate limiter per authenticated user
 const rateWindowMap = new Map<string, number[]>();
 
 export function buildCorsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get("Origin") || "";
-  const allowedOrigin = ALLOWED_ORIGINS.has(origin)
-    ? origin
-    : "https://milestonegen.vercel.app";
-
-  return {
-    "Access-Control-Allow-Origin": allowedOrigin,
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin",
-  };
+  return buildHardenedCorsHeaders(req, ALLOWED_EXTRA_ORIGINS);
 }
 
 export function jsonResponse(
   body: Record<string, unknown>,
   status: number,
-  corsHeaders: Record<string, string>
+  corsHeaders: Record<string, string>,
+  extraHeaders: Record<string, string> = {}
 ) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
+  return buildJsonResponse(body, status, corsHeaders, extraHeaders);
 }
 
 export async function requireAuthenticatedUser(
   req: Request,
   corsHeaders: Record<string, string>,
   maxRequestsPerMinute = 25
-): Promise<{ userId: string; supabaseAdmin: ReturnType<typeof createClient> } | { errorResponse: Response }> {
+): Promise<
+  | { userId: string; supabaseAdmin: ReturnType<typeof createClient> }
+  | { errorResponse: Response }
+> {
   const authHeader = req.headers.get("Authorization") || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
@@ -108,7 +107,8 @@ export async function requireAuthenticatedUser(
       errorResponse: jsonResponse(
         { error: "Rate limit exceeded. Please wait a minute before sending more AI requests." },
         429,
-        corsHeaders
+        corsHeaders,
+        { "Retry-After": "60" }
       ),
     };
   }

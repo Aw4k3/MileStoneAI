@@ -123,7 +123,7 @@ VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 
 ### 4. Database Setup
 1. In your [Supabase Dashboard](https://supabase.com), open the **SQL Editor**.
-2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211040000_observability_benchmarks.sql`) to initialize profiles, roadmaps, milestones, chat history, push notifications, `token_usage_logs`, `conversation_memory`, `pgvector` knowledge tables, Postgres knowledge graph traversal, external MCP client connections/audit traces, and evaluation history under Row Level Security (RLS).
+2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211050000_security_hardening.sql`) to initialize all tables under strict Row Level Security (RLS), `pgvector` + Postgres GraphRAG RPCs, isolated external MCP secrets, evaluation history, and least-privilege `authenticated` grants (`anon` revoked).
 
 ### 5. Supabase Edge Functions (Optional for local dev, recommended for production)
 Deploy the Deno edge functions to your Supabase project:
@@ -177,8 +177,8 @@ npm run evaluate
 
 ## 🔐 Security & Privacy
 
-- **Row Level Security (RLS)**: Enforced across all Postgres tables (`auth.uid() = user_id`) so users can only view and modify their own roadmaps and progress.
-- **Protected API Keys**: AI inference is routed through Supabase Edge Functions so backend Gemini keys remain server-side.
+- **Row Level Security (RLS) & Least-Privilege Grants**: Legacy `anon`/`PUBLIC` privileges are explicitly revoked via `20261211050000_security_hardening.sql`; all user tables enforce `auth.uid() = user_id` (`WITH CHECK`), and external MCP secrets reside exclusively in service-role-only `mcp_server_secrets`.
+- **Protected API Keys & Request Hardening**: AI inference and outbound MCP traffic run exclusively server-side through Edge Functions enforcing allowlisted CORS origins, streaming body size limits (`413`), sliding-window rate limits (`429`), SSRF CIDR/obfuscation blocking, and redacted errors ([docs/SECURITY_RELIABILITY.md](docs/SECURITY_RELIABILITY.md)).
 - **Clean Authentication**: Secure session persistence with automatic stale-token purging and optional Google OAuth sign-in.
 
 ---

@@ -2,7 +2,7 @@
 // Web-Standard Streamable HTTP adapter for Milestone AI MCP Server (Deno Edge & Node HTTP compatible).
 
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { createLogger, type StructuredLogger } from '../core/errors.ts';
+import { createLogger, extractPublicErrorMessage, type StructuredLogger } from '../core/errors.ts';
 import {
   DEFAULT_MCP_MAX_REQUESTS_PER_MINUTE,
   SlidingWindowRateLimiter,
@@ -224,7 +224,7 @@ export async function handleMcpWebRequest(
     return jsonRpcErrorResponse(
       500,
       -32603,
-      err instanceof Error ? err.message : 'Internal MCP transport error.',
+      extractPublicErrorMessage(err) || 'Internal MCP transport error.',
       corsHeaders
     );
   } finally {

@@ -2,7 +2,7 @@
 // HTTP/CORS/Auth transport adapter delegating to shared AI workflows and GeminiProvider.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { createLogger } from "../_shared/core/errors.ts";
 import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
 import { parsePlainObject } from "../_shared/core/validation.ts";
@@ -19,7 +19,13 @@ import {
   suggestTitlesWorkflow,
 } from "../_shared/services/aiWorkflows.ts";
 import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("gemini-proxy");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
@@ -42,7 +48,11 @@ serve(async (req: Request) => {
   }
 
   try {
-    const body = parsePlainObject(await req.json());
+    const parsedBody = await readJsonObjectWithLimit(req, reqCorsHeaders);
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const action = typeof body.action === "string" ? body.action.trim() : "";
     const payload = parsePlainObject(body.payload);
 
@@ -111,12 +121,6 @@ serve(async (req: Request) => {
 
     return jsonResponse(result, 200, reqCorsHeaders);
   } catch (error) {
-    if (isAppError(error)) {
-      logger.warn("proxy_action_app_error", { code: error.code, message: error.message });
-      return jsonResponse({ error: error.message }, error.status, reqCorsHeaders);
-    }
-    const message = error instanceof Error ? error.message : "Internal Edge Function Error";
-    logger.error("proxy_action_error", { error });
-    return jsonResponse({ error: message }, 500, reqCorsHeaders);
+    return handleEdgeError(error, logger, "proxy_action_error", reqCorsHeaders, "Internal Edge Function Error");
   }
 });

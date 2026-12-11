@@ -2,13 +2,19 @@
 // HTTP transport adapter for legacy structured roadmap generator endpoint (kept backward-compatible).
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { createLogger } from "../_shared/core/errors.ts";
 import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
-import { clampInt, parsePlainObject } from "../_shared/core/validation.ts";
+import { clampInt } from "../_shared/core/validation.ts";
 import { generateRoadmapWorkflow } from "../_shared/services/aiWorkflows.ts";
 import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("generate-roadmap");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
@@ -35,7 +41,11 @@ serve(async (req: Request) => {
   }
 
   try {
-    const payload = parsePlainObject(await req.json());
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders);
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const payload = parsedBody.data;
     const targetMonths = clampInt(payload.targetMonths ?? payload.duration_months, 1, 24, 3);
     const provider = new GeminiProvider({ apiKey, router, logger });
     const userPrefs = await loadUserOptimizationPrefs(authCheck.supabaseAdmin, authCheck.userId);
@@ -100,14 +110,6 @@ serve(async (req: Request) => {
 
     return jsonResponse(resultJson, 200, corsHeaders);
   } catch (error) {
-    if (isAppError(error)) {
-      return jsonResponse({ error: error.message }, error.status, corsHeaders);
-    }
-    logger.error("generate_roadmap_error", { error });
-    return jsonResponse(
-      { error: error instanceof Error ? error.message : "Internal server error" },
-      500,
-      corsHeaders
-    );
+    return handleEdgeError(error, logger, "generate_roadmap_error", corsHeaders, "Internal server error");
   }
 });

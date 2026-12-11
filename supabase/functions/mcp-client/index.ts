@@ -2,7 +2,7 @@
 // Authenticated Edge Function managing user external MCP server connections, dynamic tool discovery, trust policies & traces.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { createLogger } from "../_shared/core/errors.ts";
 import { parsePlainObject, requireNonEmptyString } from "../_shared/core/validation.ts";
 import {
   deleteUserMcpServer,
@@ -12,7 +12,13 @@ import {
   registerUserMcpServer,
   updateUserMcpServerSettings,
 } from "../_shared/mcp/clientService.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("mcp-client");
 const allowLocalHttp = Deno.env.get("ALLOW_LOCAL_MCP_HTTP") === "true";
@@ -34,7 +40,11 @@ serve(async (req: Request) => {
   }
 
   try {
-    const body = parsePlainObject(await req.json().catch(() => ({})));
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders, { allowEmpty: true });
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const action = typeof body.action === "string" ? body.action.trim() : "list";
     const payload = parsePlainObject(body.payload);
 
@@ -93,14 +103,12 @@ serve(async (req: Request) => {
         return jsonResponse({ error: `Unknown mcp-client action: ${action}` }, 400, corsHeaders);
     }
   } catch (error) {
-    if (isAppError(error)) {
-      return jsonResponse({ error: error.publicMessage }, error.status, corsHeaders);
-    }
-    logger.error("mcp_client_error", { error });
-    return jsonResponse(
-      { error: "Unable to process MCP client request right now." },
-      500,
-      corsHeaders
+    return handleEdgeError(
+      error,
+      logger,
+      "mcp_client_error",
+      corsHeaders,
+      "Unable to process MCP client request right now."
     );
   }
 });

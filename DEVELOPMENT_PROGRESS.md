@@ -1,6 +1,6 @@
 # Development Progress Tracker
 
-Updated: **Phase 7 Complete** (`100% Free & Open-Source Stack`)
+Updated: **Phase 8 Complete** (`100% Free & Open-Source Stack`)
 
 ---
 
@@ -105,15 +105,23 @@ Updated: **Phase 7 Complete** (`100% Free & Open-Source Stack`)
   - Upgraded `/analytics` (`TokenAnalyticsPage.jsx` + `useTokenAnalytics.js`) into a 4-tab workbench (**LLM & Tokens**, **Retrieval & GraphRAG**, **Agent & MCP Health**, **Evaluation Suite** with interactive **Run full evaluation** runner) and added [docs/OBSERVABILITY_BENCHMARKS.md](docs/OBSERVABILITY_BENCHMARKS.md) + `DocsPage.jsx` sync.
 - **Verification:** Added `tests/core/evaluationMetrics.test.ts`, `tests/services/observability.test.ts`, and `tests/services/evaluationRunner.test.ts` (`25` test files, `63` tests passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors across `115` files, `vite build` passing cleanly).
 
+### Phase 8: Security Hardening & Production Readiness Verification
+- **Postgres Privilege & RLS Tightening (`supabase/migrations/20261211050000_security_hardening.sql`):**
+  - Revoked legacy schema-wide `anon`/`PUBLIC` privileges (`TABLES`, `SEQUENCES`, `FUNCTIONS`, `SCHEMA`, and `ALTER DEFAULT PRIVILEGES`) introduced by `20261120000001_grant_permissions.sql` and `20261120000002_add_email_to_profiles.sql`.
+  - Restored explicit least-privilege grants solely to `authenticated` and `service_role`, reaffirmed `mcp_server_secrets` isolation, added explicit `WITH CHECK` policies on profile/stats/settings/roadmap/milestone mutations, and locked `search_path` on triggers and `hybrid_search_chunks` / `traverse_knowledge_graph`.
+- **Edge Payload Limits, Safe Errors, SSRF & Header Hardening (`_shared/core/requestSecurity.ts`, `_shared/security.ts`, `_shared/core/agent/security.ts`, `vercel.json`):**
+  - Extracted streaming byte-capped `readJsonObjectWithLimit()` (`256 KB` default, `1 MB` on `knowledge-base` -> `413 Payload Too Large`), `buildHardenedCorsHeaders()` (`X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Vary: Origin`), and `handleEdgeError()` credential-redacted error mapper across all Edge Functions (`gemini-proxy`, `chat-mentor`, `estimate-duration`, `generate-roadmap`, `knowledge-base`, `token-analytics`, `mcp-client`, `send-push-notification`, plus `httpHandler.ts` redaction & `429 Retry-After: 60`).
+  - Strengthened `validateExternalMcpUrl()` against octal/shorthand IPv4 (`0177.0.0.1`, `127.1`), uncompressed IPv6 loopback (`0:0:0:0:0:0:0:1`), NAT64 (`64:ff9b::`), and zero-width Unicode + boundary-tag prompt injection in tool descriptions/outputs; added `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and `Strict-Transport-Security` headers in `vercel.json` and documented controls in [docs/SECURITY_RELIABILITY.md](docs/SECURITY_RELIABILITY.md).
+- **Verification:** Added `tests/security/phase8Hardening.test.ts` covering 20 SSRF attack vectors, prompt-injection fencing, streaming `413` limits, CORS/error redaction, cross-tenant MCP/document isolation, and SQL migration invariants (`26` test files, `68` tests passing offline, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors across `117` files, `vite build` + client secret scan clean).
+
 ---
 
 ## In Progress
-- None (Phase 7 verification complete; ready to proceed to Phase 8).
+- None (Phase 8 verification complete; ready to proceed to Phase 9).
 
 ---
 
 ## Pending Roadmap
 
-- [x] **Phase 7:** Observability, Evaluation Dataset & Benchmarks (Recall@K / MRR / nDCG / faithfulness / token savings dashboard with non-fabricated benchmarks)
-- [ ] **Phase 8:** Security Hardening & Production Deployment Verification (tighten legacy `anon` SQL grants, SSRF/injection verification, live deploy)
+- [x] **Phase 8:** Security Hardening & Production Deployment Verification (tighten legacy `anon` SQL grants, SSRF/injection verification, live deploy)
 - [ ] **Phase 9:** Synchronized Documentation, GitHub Polish & CloudCamp Bangladesh Presentation Package

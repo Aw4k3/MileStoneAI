@@ -1,6 +1,6 @@
 # Milestone AI — System Architecture
 
-> Current Stage: **Phase 7 — Observability & Repeatable Evaluation Suite Complete** (`100% Free & Open-Source Infrastructure`)
+> Current Stage: **Phase 8 — Security Hardening & Production Readiness Complete** (`100% Free & Open-Source Infrastructure`)
 
 ## Architectural Overview
 
@@ -99,9 +99,10 @@ Defined cleanly in `supabase/functions/_shared/core/types.ts` with strong contra
 ## Security & Free-Tier Guardrails
 
 1. **Zero Client Secret Exposure:** `GEMINI_API_KEY` exists solely in Supabase Edge Function secrets; client bundles carry only public Supabase URL/publishable key and public VAPID key.
-2. **Origin-Scoped CORS + Auth:** Edge Functions enforce allowlisted origins and Supabase JWT verification (`requireAuthenticatedUser`), paired with per-user sliding-window rate limits.
-3. **Log Redaction:** `createLogger()` automatically scrubs Bearer JWTs, `AIza...` Gemini keys, `?key=` query strings, and sensitive keys (`authorization`, `apiKey`, `token`, `secret`, `password`) prior to serialization.
-4. **100% Free-Tier Constraints:**
+2. **Origin-Scoped CORS, Caps & Auth:** Edge Functions enforce allowlisted origins, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, streaming byte-capped `readJsonObjectWithLimit()` (`413` over `256 KB` / `1 MB` ingest), Supabase JWT verification (`requireAuthenticatedUser`), and per-user sliding-window rate limits (`429` + `Retry-After`).
+3. **Database Least Privilege (`20261211050000_security_hardening.sql`):** Revokes legacy `anon` and `PUBLIC` privileges on schema `public`, enforces explicit `WITH CHECK` ownership policies, locks RPC `search_path`, and isolates `mcp_server_secrets` to `service_role`.
+4. **Log & Error Redaction:** `createLogger()` and `handleEdgeError()` automatically scrub Bearer JWTs, `AIza...` Gemini keys, `?key=` query strings, and sensitive fields prior to serialization or HTTP error delivery.
+5. **100% Free-Tier Constraints:**
    - **Google Gemini Free Tier:** Subject to per-model RPM/RPD quotas; failover chain cascades automatically across Flash / Flash-Lite / Pro tiers and `MockLLMProvider` handles offline tests.
    - **Supabase Free Tier:** Relational Postgres 17 + RLS + Edge Functions + Storage (`50MiB` upload cap config) require no credit card or paid S3 Vector Buckets.
    - **Tooling & CI:** `vitest` (MIT), `typescript` (Apache-2.0), `oxlint` (MIT), and GitHub Actions (free on public repositories).

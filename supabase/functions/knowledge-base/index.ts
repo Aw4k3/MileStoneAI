@@ -2,7 +2,7 @@
 // Authenticated HTTP adapter for Phase 3 Adaptive Hybrid RAG: ingestion, document lifecycle, and hybrid search.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { createLogger } from "../_shared/core/errors.ts";
 import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
 import { assembleGroundedContext } from "../_shared/core/rag/reranker.ts";
@@ -16,7 +16,14 @@ import {
   ingestDocumentWorkflow,
   listDocumentsWorkflow,
 } from "../_shared/services/ragService.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  MAX_INGEST_REQUEST_BYTES,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("knowledge-base");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
@@ -38,7 +45,14 @@ serve(async (req: Request) => {
   }
 
   try {
-    const body = parsePlainObject(await req.json().catch(() => ({})));
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders, {
+      maxBytes: MAX_INGEST_REQUEST_BYTES,
+      allowEmpty: true,
+    });
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
     const action = typeof body.action === "string" ? body.action.trim() : "list";
     const payload = parsePlainObject(body.payload);
 
@@ -108,14 +122,6 @@ serve(async (req: Request) => {
         return jsonResponse({ error: `Unknown knowledge-base action: ${action}` }, 400, corsHeaders);
     }
   } catch (error) {
-    if (isAppError(error)) {
-      return jsonResponse({ error: error.message }, error.status, corsHeaders);
-    }
-    logger.error("knowledge_base_error", { error });
-    return jsonResponse(
-      { error: error instanceof Error ? error.message : "Internal server error" },
-      500,
-      corsHeaders
-    );
+    return handleEdgeError(error, logger, "knowledge_base_error", corsHeaders, "Internal server error");
   }
 });

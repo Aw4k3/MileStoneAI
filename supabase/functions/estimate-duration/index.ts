@@ -2,13 +2,19 @@
 // HTTP transport adapter for duration estimation Edge Function.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createLogger, isAppError } from "../_shared/core/errors.ts";
+import { createLogger } from "../_shared/core/errors.ts";
 import { GeminiProvider } from "../_shared/core/llm/geminiProvider.ts";
 import { buildRouterOverridesFromEnv, DefaultModelRouter } from "../_shared/core/models.ts";
-import { parsePlainObject, requireNonEmptyString } from "../_shared/core/validation.ts";
+import { requireNonEmptyString } from "../_shared/core/validation.ts";
 import { estimatePathwayDurationWorkflow } from "../_shared/services/aiWorkflows.ts";
 import { loadUserOptimizationPrefs } from "../_shared/services/usageLedger.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("estimate-duration");
 const router = new DefaultModelRouter(buildRouterOverridesFromEnv(Deno.env.toObject()));
@@ -30,7 +36,11 @@ serve(async (req: Request) => {
   }
 
   try {
-    const bodyJson = parsePlainObject(await req.json());
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders);
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const bodyJson = parsedBody.data;
     const goal = requireNonEmptyString(bodyJson.goal, "goal", 500);
     const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
 
@@ -64,14 +74,6 @@ serve(async (req: Request) => {
 
     return jsonResponse(result, 200, corsHeaders);
   } catch (error) {
-    if (isAppError(error)) {
-      return jsonResponse({ error: error.message }, error.status, corsHeaders);
-    }
-    logger.error("estimate_duration_error", { error });
-    return jsonResponse(
-      { error: error instanceof Error ? error.message : "Internal server error" },
-      500,
-      corsHeaders
-    );
+    return handleEdgeError(error, logger, "estimate_duration_error", corsHeaders, "Internal server error");
   }
 });

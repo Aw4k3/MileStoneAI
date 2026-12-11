@@ -3,7 +3,13 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import webpush from "npm:web-push@3.6.7";
 import { createLogger } from "../_shared/core/errors.ts";
 import { sanitizeInternalPath } from "../_shared/core/validation.ts";
-import { buildCorsHeaders, jsonResponse, requireAuthenticatedUser } from "../_shared/security.ts";
+import {
+  buildCorsHeaders,
+  handleEdgeError,
+  jsonResponse,
+  readJsonObjectWithLimit,
+  requireAuthenticatedUser,
+} from "../_shared/security.ts";
 
 const logger = createLogger("send-push-notification");
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY") || "";
@@ -32,7 +38,11 @@ serve(async (req: Request) => {
     }
 
     const { userId, supabaseAdmin } = authCheck;
-    const body = await req.json();
+    const parsedBody = await readJsonObjectWithLimit(req, corsHeaders);
+    if ("errorResponse" in parsedBody) {
+      return parsedBody.errorResponse;
+    }
+    const body = parsedBody.data;
 
     const action = body?.action === "test" ? "test" : "dispatch";
     const eventType = String(body?.eventType || (action === "test" ? "test" : "milestone_completed")).slice(0, 64);
@@ -175,8 +185,7 @@ serve(async (req: Request) => {
       200,
       corsHeaders
     );
-  } catch (err: any) {
-    logger.error("send_push_notification_error", { error: err });
-    return jsonResponse({ error: err?.message || "Internal server error" }, 500, corsHeaders);
+  } catch (err: unknown) {
+    return handleEdgeError(err, logger, "send_push_notification_error", corsHeaders, "Internal server error");
   }
 });
