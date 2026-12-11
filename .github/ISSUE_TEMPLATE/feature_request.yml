@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose an improvement compatible with our 100% free & open-source stack
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or User Need
+      description: What learner problem or engineering workflow would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Design
+      description: Outline architectural changes and confirm no paid APIs or services are required.
+    validations:
+      required: true

@@ -377,7 +377,7 @@ const PITCH_SLIDES = [
     tag: 'Traction & validation',
     title: 'Shipped, deployed & live in production',
     subtitle: 'Verified end-to-end across Vercel Edge and Supabase',
-    stat: '5 Edge Fn',
+    stat: '9 Edge Fn',
     statLabel: 'Production Deno microservices on Supabase',
     content: (
       <div className="space-y-4">
@@ -387,22 +387,22 @@ const PITCH_SLIDES = [
             <p className="text-[11px] text-[#7a8296] mt-1 font-sans">milestonegen.vercel.app</p>
           </div>
           <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
-            <span className="text-base font-medium text-blue-400">Edge Fn</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Deno + Gemini failover</p>
+            <span className="text-base font-medium text-blue-400">MCP x2</span>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Server + External Client</p>
           </div>
           <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
-            <span className="text-base font-medium text-amber-400">Auth-first</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">JWT + RLS + origin CORS</p>
+            <span className="text-base font-medium text-amber-400">GraphRAG</span>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">pgvector + FTS + Graph</p>
           </div>
           <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
-            <span className="text-base font-medium text-[#eef0f5]">Graded</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Quiz gates &amp; Web Push</p>
+            <span className="text-base font-medium text-[#eef0f5]">Audited</span>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">RLS, SSRF &amp; Eval Suite</p>
           </div>
         </div>
         <p className="text-xs text-[#a3a9b8] leading-relaxed">
-          Shipped end-to-end: Google OAuth &amp; password recovery, PostgreSQL Row-Level Security isolation,
-          automated duration estimation, chunked blueprint compilation, graded checkpoint quizzes, schedule
-          rebalancing, PWA installability, and SSE mentor streaming.
+          Shipped end-to-end: Google OAuth &amp; hardened Row-Level Security isolation, Adaptive Hybrid &amp; GraphRAG retrieval,
+          bidirectional Model Context Protocol (MCP Server &amp; External MCP Client Agent), token optimization telemetry,
+          offline evaluation harness, PWA installability, and SSE mentor streaming.
         </p>
       </div>
     ),

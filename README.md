@@ -94,7 +94,38 @@
 | **Testing & CI** | Vitest + TypeScript + `oxlint` | Automated offline mock-provider tests + GitHub Actions CI |
 | **Deployment** | Vercel | Automatic CI/CD builds connected to GitHub `main` |
 
-See [ARCHITECTURE.md](ARCHITECTURE.md), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md), and [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) for modular boundaries, ADRs, and current platform roadmap status.
+See [ARCHITECTURE.md](ARCHITECTURE.md), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md), and [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) for modular boundaries, ADRs, and implementation history.
+
+### Engineering & Integration Documentation
+| Guide | Covers |
+|---|---|
+| [MCP Server Guide](docs/MCP_SERVER.md) | 9 tools, 7 resources, 4 prompts, Streamable HTTP & `stdio` config examples |
+| [MCP Client & Agent Guide](docs/MCP_CLIENT_AGENT.md) | External HTTPS MCP discovery, SSRF blocking, `ask_every_time` gating, internal tools |
+| [Adaptive RAG & GraphRAG](docs/ADAPTIVE_RAG_GRAPHRAG.md) | 4 chunkers, query router, `pgvector` HNSW + FTS RRF, Postgres Graph traversal, citation checks |
+| [Token Optimization Guide](docs/TOKEN_OPTIMIZATION.md) | `AdaptiveTokenManager`, rolling `conversation_memory`, prefix templates & routing modes |
+| [Observability & Benchmarks](docs/OBSERVABILITY_BENCHMARKS.md) | LLM/Retrieval/Agent metrics, IR `Recall@3`/`MRR`/`nDCG@3` methodology & results |
+| [Security & Reliability](docs/SECURITY_RELIABILITY.md) | RLS `WITH CHECK` policies, `anon` grant revocation, streaming `413` caps & injection fencing |
+| [API, Env & Deployment](docs/API_AND_DEPLOYMENT.md) | All 9 Edge Functions, 11 SQL migrations, environment variables & production deploy checklist |
+
+### Quick MCP Client Connection (`stdio`)
+Add Milestone AI to Claude Desktop, Cursor, or any MCP-compatible client:
+```json
+{
+  "mcpServers": {
+    "milestone-ai": {
+      "command": "node",
+      "args": ["mcp/stdio.mjs"],
+      "env": {
+        "SUPABASE_URL": "https://your-project-ref.supabase.co",
+        "SUPABASE_ANON_KEY": "your-supabase-anon-key",
+        "MILESTONE_USER_JWT": "<OPTIONAL_SUPABASE_USER_JWT>",
+        "GEMINI_API_KEY": "<OPTIONAL_FREE_GEMINI_KEY>"
+      }
+    }
+  }
+}
+```
+> Deterministic tools (`get_available_capabilities`, `get_model_information`, `analyze_text`), catalog resources, and all 4 prompts run offline even without database/LLM keys. See [docs/MCP_SERVER.md](docs/MCP_SERVER.md) for remote Streamable HTTP setup.
 
 ---
 
@@ -183,6 +214,8 @@ npm run evaluate
 
 ---
 
-## 📄 License
+## 🤝 Contributing & License
 
-This project is licensed under the [MIT License](LICENSE). Built for lifelong self-directed learners and technical builders.
+Pull requests welcome! Please review [CONTRIBUTING.md](CONTRIBUTING.md) and our [issue templates](.github/ISSUE_TEMPLATE/bug_report.yml) for local CI requirements (`npm run lint`, `npm run typecheck`, `npm test`, `npm run evaluate`, `npm run build`).
+
+This project is licensed under the [MIT License](LICENSE). Built on 100% free & open-source infrastructure for lifelong self-directed learners and technical builders.

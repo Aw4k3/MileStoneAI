@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Milestone AI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Navigate to '/...'
+        2. Trigger action '...'
+        3. Observe error '...'
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected Subsystem
+      options:
+        - Frontend UI / PWA
+        - Supabase Edge Functions / AI Workflows
+        - Adaptive RAG / GraphRAG
+        - MCP Server (HTTP / stdio)
+        - External MCP Client / Agent Loop
+        - Analytics / Observability Dashboard
+        - Security / Auth / RLS
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console or terminal output (ensure API keys & JWTs are redacted)
+      render: text
