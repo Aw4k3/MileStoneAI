@@ -1,14 +1,17 @@
 // src/pages/PublicBlueprintPage.jsx
 // Zero-login public view for any published blueprint (/blueprint/:slug).
-// Anyone can inspect every milestone, note, activity, and link without logging in,
-// while Progress Tracking, AI Mentor, and AI Rebalancing require auth and run on an independent learner copy.
+// Anyone can explore all course details, milestones, notes, activities, and resources freely.
+// Logged-in or post-login users get an explicit "Add to My Curriculum" confirmation workflow
+// importing an independent copy into Curriculum Overview (roadmaps + milestones + deliverables + resources).
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   AlertCircle,
+  ArrowRight,
+  BookmarkPlus,
   Bot,
   CheckCircle2,
   Compass,
@@ -39,27 +42,33 @@ import { useStats } from '../hooks/useStats';
 import { sanitizeExternalUrl } from '../lib/studioApi';
 
 const AUTH_GATE_COPY = {
+  add: {
+    title: 'Sign in to add this blueprint to your curriculum',
+    description:
+      'Create a free account or sign in to import this blueprint into your personal Curriculum Overview with Progress Tracking, AI Mentor, and AI Rebalancing.',
+  },
   progress: {
     title: 'Sign in to track your personal progress',
     description:
-      'Create a free account or sign in to check off completed milestones, earn XP, and resume your personal learning journey anytime.',
+      'Sign in or create an account to add this blueprint to your Curriculum Overview, check off milestones, earn XP, and resume your progress anytime.',
   },
   mentor: {
     title: 'Sign in to chat with your AI Mentor',
     description:
-      'Authenticate to ask questions about this curriculum, unpack difficult concepts, get worked examples, and save your own mentor history.',
+      'Sign in to add this blueprint to your curriculum, ask questions, get worked examples, and save private AI Mentor chats.',
   },
   rebalance: {
     title: 'Sign in to personalize with AI Rebalance',
     description:
-      'Sign in to adapt this roadmap pace, target completion dates, and focus guidance around your weekly schedule and goals.',
+      'Sign in to import this blueprint into your curriculum and adjust pacing, target dates, and focus guidance around your own schedule.',
   },
 };
 
 export default function PublicBlueprintPage() {
   const { slug } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { awardXp } = useStats();
 
@@ -68,18 +77,26 @@ export default function PublicBlueprintPage() {
     blueprint,
     mergedMilestones,
     learnerRoadmap,
+    isAddedToCurriculum,
     loadingEnrollment,
-    ensureLearnerEnrollment,
+    importing,
+    addToMyCurriculum,
     toggleLearnerMilestone,
     runPersonalAiRebalance,
   } = usePublicBlueprint(slug);
 
   const [togglingId, setTogglingId] = useState(null);
   const [actionError, setActionError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
   const [qrModalOpen, setQrModalOpen] = useState(false);
 
-  // Login Gate Prompt Modal state for unauthenticated visitors
-  const [authGateReason, setAuthGateReason] = useState(null); // null | 'progress' | 'mentor' | 'rebalance'
+  // Login Gate Prompt Modal (Scenario B logged-out visitor)
+  const [authGateReason, setAuthGateReason] = useState(null); // null | 'add' | 'progress' | 'mentor' | 'rebalance'
+
+  // Explicit Confirmation Modal for "Add to My Curriculum"
+  const [addConfirmOpen, setAddConfirmOpen] = useState(false);
+  const [pendingPostAddAction, setPendingPostAddAction] = useState(null); // null | { type: 'mentor', milestone } | { type: 'rebalance' } | { type: 'toggle', milestone }
+  const handledPostAuthPromptRef = useRef(false);
 
   // AI Mentor Drawer State
   const [mentorOpen, setMentorOpen] = useState(false);
@@ -95,7 +112,36 @@ export default function PublicBlueprintPage() {
   const [rebalanceError, setRebalanceError] = useState('');
   const [rebalanceResult, setRebalanceResult] = useState(null);
 
-  const returnPath = `/blueprint/${encodeURIComponent(slug || '')}`;
+  const cleanSlug = encodeURIComponent(slug || '');
+  const basePath = `/blueprint/${cleanSlug}`;
+  const postAuthReturnPath = `${basePath}?addPrompt=1`;
+
+  // Auto-open Add to My Curriculum prompt when returning from sign-in / registration
+  useEffect(() => {
+    const hasAddPrompt = searchParams.get('addPrompt') === '1';
+    if (!hasAddPrompt || handledPostAuthPromptRef.current) return;
+    if (authLoading || status !== 'ready' || !blueprint || !user || loadingEnrollment) return;
+
+    handledPostAuthPromptRef.current = true;
+    setSearchParams({}, { replace: true });
+
+    if (isAddedToCurriculum) {
+      setActionNotice(
+        'This blueprint is already in your Curriculum Overview. Open it directly below or continue tracking here.'
+      );
+    } else {
+      setAddConfirmOpen(true);
+    }
+  }, [
+    searchParams,
+    setSearchParams,
+    authLoading,
+    status,
+    blueprint,
+    user,
+    loadingEnrollment,
+    isAddedToCurriculum,
+  ]);
 
   const completedCount = useMemo(
     () => mergedMilestones.filter((m) => m.is_completed).length,
@@ -163,22 +209,82 @@ export default function PublicBlueprintPage() {
   const redirectToAuth = (mode = 'signin') => {
     const query =
       mode === 'signup'
-        ? `/auth?mode=signup&redirect=${encodeURIComponent(returnPath)}`
-        : `/auth?redirect=${encodeURIComponent(returnPath)}`;
-    navigate(query, { state: { from: returnPath, mode } });
+        ? `/auth?mode=signup&redirect=${encodeURIComponent(postAuthReturnPath)}`
+        : `/auth?redirect=${encodeURIComponent(postAuthReturnPath)}`;
+    navigate(query, { state: { from: postAuthReturnPath, mode } });
   };
 
-  // Handler 1: Toggle Milestone Completion (login-gated)
-  const handleToggleComplete = async (ms, nextCompleted) => {
+  // Handler 0: Open Add to My Curriculum flow (requires auth + explicit confirmation)
+  const handleRequestAddToCurriculum = () => {
+    if (!user) {
+      setAuthGateReason('add');
+      return;
+    }
+    if (isAddedToCurriculum) {
+      setActionNotice(
+        'Already Added to My Curriculum — click "Open in Curriculum" to view your roadmap.'
+      );
+      return;
+    }
+    setPendingPostAddAction(null);
+    setAddConfirmOpen(true);
+  };
+
+  // Handler Confirm Import
+  const handleConfirmAddToCurriculum = async () => {
+    setActionError('');
+    setActionNotice('');
+    try {
+      const res = await addToMyCurriculum();
+      setAddConfirmOpen(false);
+
+      if (res?.alreadyAdded) {
+        setActionNotice('This blueprint is already in your Curriculum Overview.');
+      } else {
+        setActionNotice(
+          `Added "${blueprint.title}" to your Curriculum Overview! All milestones, objectives, notes, and resources are now synced to your account.`
+        );
+      }
+
+      const queued = pendingPostAddAction;
+      setPendingPostAddAction(null);
+
+      if (queued?.type === 'mentor') {
+        if (queued.milestone?.id) setMentorMilestoneId(queued.milestone.id);
+        setMentorOpen(true);
+      } else if (queued?.type === 'rebalance') {
+        setRebalanceError('');
+        setRebalanceOpen(true);
+      } else if (queued?.type === 'toggle' && queued.milestone?.id) {
+        // Complete toggle right after explicit add when user clicked a stage checkbox
+        setTogglingId(queued.milestone.id);
+        try {
+          await toggleLearnerMilestone(queued.milestone.id);
+        } finally {
+          setTogglingId(null);
+        }
+      }
+    } catch (err) {
+      setActionError(err?.message || 'Unable to add this blueprint to your curriculum.');
+    }
+  };
+
+  // Handler 1: Toggle Milestone Completion (requires auth + explicit enrollment confirmation)
+  const handleToggleComplete = async (ms) => {
     if (!user) {
       setAuthGateReason('progress');
+      return;
+    }
+    if (!isAddedToCurriculum) {
+      setPendingPostAddAction({ type: 'toggle', milestone: ms });
+      setAddConfirmOpen(true);
       return;
     }
     setActionError('');
     setTogglingId(ms.id);
     try {
-      await toggleLearnerMilestone(ms.id, nextCompleted);
-      if (nextCompleted) {
+      const result = await toggleLearnerMilestone(ms.id);
+      if (result?.completed) {
         await awardXp(50, { milestoneId: ms.id }).catch(() => {});
       }
     } catch (err) {
@@ -188,10 +294,15 @@ export default function PublicBlueprintPage() {
     }
   };
 
-  // Handler 2: Open AI Mentor (login-gated + ensures private enrollment exists)
-  const handleOpenMentor = async (targetMilestone = null) => {
+  // Handler 2: Open AI Mentor (requires auth + curriculum membership)
+  const handleOpenMentor = (targetMilestone = null) => {
     if (!user) {
       setAuthGateReason('mentor');
+      return;
+    }
+    if (!isAddedToCurriculum) {
+      setPendingPostAddAction({ type: 'mentor', milestone: targetMilestone });
+      setAddConfirmOpen(true);
       return;
     }
     setActionError('');
@@ -199,17 +310,17 @@ export default function PublicBlueprintPage() {
       setMentorMilestoneId(targetMilestone.id);
     }
     setMentorOpen(true);
-    try {
-      await ensureLearnerEnrollment();
-    } catch (err) {
-      setActionError(err?.message || 'Unable to initialize your private AI Mentor session.');
-    }
   };
 
-  // Handler 3: Open AI Rebalance Modal (login-gated)
+  // Handler 3: Open AI Rebalance Modal (requires auth + curriculum membership)
   const handleOpenRebalance = () => {
     if (!user) {
       setAuthGateReason('rebalance');
+      return;
+    }
+    if (!isAddedToCurriculum) {
+      setPendingPostAddAction({ type: 'rebalance' });
+      setAddConfirmOpen(true);
       return;
     }
     setRebalanceError('');
@@ -237,19 +348,17 @@ export default function PublicBlueprintPage() {
   const handleSendChat = async (e) => {
     e.preventDefault();
     const clean = chatInput.trim();
-    if (!clean || isTyping) return;
+    if (!clean || isTyping || !learnerRoadmap) return;
     setChatInput('');
-    await ensureLearnerEnrollment();
     await sendMessage(clean, 'tutor');
   };
 
   const handleQuickPrompt = async (promptText) => {
-    if (isTyping) return;
-    await ensureLearnerEnrollment();
+    if (isTyping || !learnerRoadmap) return;
     await sendMessage(promptText, 'tutor');
   };
 
-  const gateInfo = authGateReason ? AUTH_GATE_COPY[authGateReason] : AUTH_GATE_COPY.progress;
+  const gateInfo = authGateReason ? AUTH_GATE_COPY[authGateReason] : AUTH_GATE_COPY.add;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0b0d14] text-[#eef0f5]">
@@ -282,6 +391,7 @@ export default function PublicBlueprintPage() {
               <button
                 type="button"
                 onClick={() => setQrModalOpen(true)}
+                aria-label="Share blueprint and QR code"
                 className="btn-secondary h-8 px-2.5 sm:px-3 text-xs"
               >
                 <QrCode className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
@@ -296,7 +406,7 @@ export default function PublicBlueprintPage() {
                   <span>Studio</span>
                 </Link>
                 <Link to="/dashboard" className="btn-primary h-8 px-3 text-xs">
-                  <span>Dashboard</span>
+                  <span>Overview</span>
                 </Link>
               </>
             ) : (
@@ -343,6 +453,33 @@ export default function PublicBlueprintPage() {
           </div>
         ) : (
           <div className="space-y-6">
+            {actionNotice && (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                  {actionNotice}
+                </span>
+                <div className="flex items-center gap-2">
+                  {learnerRoadmap && (
+                    <Link
+                      to={`/roadmap/${learnerRoadmap.id}`}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30 font-mono text-[11px] inline-flex items-center gap-1"
+                    >
+                      <span>Open in Curriculum</span>
+                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActionNotice('')}
+                    className="text-emerald-300 hover:text-white font-mono text-[11px]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
             {actionError && (
               <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
@@ -369,25 +506,27 @@ export default function PublicBlueprintPage() {
               onAskMentor={handleOpenMentor}
               completedCount={completedCount}
               headerExtra={
-                <div className="pt-4 border-t border-white/[0.08] flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  {/* Interactive Progress Ring & Mode Explanation */}
+                <div className="pt-4 border-t border-white/[0.08] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  {/* Enrollment & Learning Mode Banner */}
                   <div className="flex items-center gap-3.5">
                     <ProgressRing progress={progressPercent} size={46} strokeWidth={4} />
                     <div className="space-y-0.5">
                       <p className="text-xs sm:text-sm font-medium text-[#eef0f5] tnum">
-                        {user
-                          ? `Your progress: ${completedCount}/${mergedMilestones.length} milestones (${progressPercent}%)`
-                          : 'Public curriculum · Free to browse'}
+                        {!user
+                          ? 'Public curriculum · Free to browse'
+                          : isAddedToCurriculum
+                          ? `In your curriculum · ${completedCount}/${mergedMilestones.length} completed (${progressPercent}%)`
+                          : 'Not yet in your Curriculum Overview'}
                       </p>
                       <p className="text-[11px] text-[#7a8296] flex items-center gap-1.5">
-                        {user ? (
+                        {isAddedToCurriculum ? (
                           <>
                             <CheckCircle2
                               className="w-3.5 h-3.5 text-emerald-400 shrink-0"
                               aria-hidden="true"
                             />
                             <span>
-                              Private learning copy active — changes stay isolated from the original blueprint.
+                              Already Added to My Curriculum — personal progress &amp; AI guidance stay isolated from the original blueprint.
                             </span>
                           </>
                         ) : (
@@ -397,7 +536,9 @@ export default function PublicBlueprintPage() {
                               aria-hidden="true"
                             />
                             <span>
-                              Sign in to track milestones, chat with AI Mentor, or personalize with AI Rebalance.
+                              {user
+                                ? 'Add this blueprint to your curriculum to unlock Progress Tracking, AI Mentor, and AI Rebalancing.'
+                                : 'Sign in to add to your curriculum, track milestones, chat with AI Mentor, or run AI Rebalance.'}
                             </span>
                           </>
                         )}
@@ -405,8 +546,39 @@ export default function PublicBlueprintPage() {
                     </div>
                   </div>
 
-                  {/* Interactive Action Controls */}
+                  {/* Interactive Actions */}
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {user && isAddedToCurriculum ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Added to Curriculum</span>
+                        </span>
+                        <Link
+                          to={`/roadmap/${learnerRoadmap.id}`}
+                          className="btn-primary h-9 px-3.5 text-xs"
+                        >
+                          <span>Open in Curriculum</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </Link>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleRequestAddToCurriculum}
+                        disabled={loadingEnrollment || importing}
+                        className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                      >
+                        {importing ? (
+                          <Spinner size="sm" />
+                        ) : (
+                          <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>Add to My Curriculum</span>
+                        {!user && <Lock className="w-3 h-3 opacity-70" aria-hidden="true" />}
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => handleOpenMentor(null)}
@@ -415,18 +587,22 @@ export default function PublicBlueprintPage() {
                     >
                       <Bot className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
                       <span>AI Mentor</span>
-                      {!user && <Lock className="w-3 h-3 text-[#7a8296]" aria-hidden="true" />}
+                      {(!user || !isAddedToCurriculum) && (
+                        <Lock className="w-3 h-3 text-[#7a8296]" aria-hidden="true" />
+                      )}
                     </button>
 
                     <button
                       type="button"
                       onClick={handleOpenRebalance}
                       disabled={loadingEnrollment}
-                      className="btn-primary h-9 px-3.5 text-xs"
+                      className="btn-secondary h-9 px-3.5 text-xs"
                     >
                       <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>AI Rebalance</span>
-                      {!user && <Lock className="w-3 h-3 opacity-70" aria-hidden="true" />}
+                      {(!user || !isAddedToCurriculum) && (
+                        <Lock className="w-3 h-3 text-[#7a8296]" aria-hidden="true" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -445,7 +621,7 @@ export default function PublicBlueprintPage() {
         />
       )}
 
-      {/* Authentication Gate Modal for Visitors */}
+      {/* Scenario B: Authentication Gate Modal for Visitors */}
       <Modal
         isOpen={Boolean(authGateReason)}
         onClose={() => setAuthGateReason(null)}
@@ -456,7 +632,7 @@ export default function PublicBlueprintPage() {
           <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2 text-xs text-[#a3a9b8] leading-relaxed">
             <p>{gateInfo.description}</p>
             <p className="text-[#eef0f5] font-medium">
-              Your personalized progress, AI Mentor chats, and roadmap adjustments are saved strictly to your own account without altering the creator&apos;s master blueprint.
+              After signing in, you&apos;ll return directly to this blueprint to confirm adding it to your Curriculum Overview without changing the creator&apos;s master blueprint.
             </p>
           </div>
 
@@ -473,7 +649,67 @@ export default function PublicBlueprintPage() {
               onClick={() => redirectToAuth('signin')}
               className="btn-primary h-9 px-4 text-xs"
             >
-              Sign in &amp; continue here
+              Sign in &amp; return here
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Explicit "Add to My Curriculum" Confirmation Modal */}
+      <Modal
+        isOpen={addConfirmOpen}
+        onClose={() => {
+          if (!importing) {
+            setAddConfirmOpen(false);
+            setPendingPostAddAction(null);
+          }
+        }}
+        title="Add blueprint to my curriculum"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2.5 text-xs">
+            <p className="text-sm font-medium text-[#eef0f5]">
+              {blueprint?.title}
+            </p>
+            <p className="text-[#7a8296] font-mono">
+              {blueprint?.duration_label || 'Self-paced'} · {mergedMilestones.length}{' '}
+              {mergedMilestones.length === 1 ? 'milestone' : 'milestones'}
+            </p>
+            <p className="text-[#a3a9b8] leading-relaxed pt-1">
+              Confirming adds an independent copy to your <strong className="text-[#eef0f5]">Curriculum Overview</strong> with Progress Tracking, Deliverable Checklists, Micro-Quizzes, AI Mentor, and AI Rebalancing. Your personal updates will never affect the creator&apos;s published blueprint.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/[0.08]">
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => {
+                setAddConfirmOpen(false);
+                setPendingPostAddAction(null);
+              }}
+              className="btn-secondary h-9 px-4 text-xs disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={importing}
+              onClick={handleConfirmAddToCurriculum}
+              className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
+            >
+              {importing ? (
+                <>
+                  <Spinner size="sm" />
+                  <span>Adding to curriculum…</span>
+                </>
+              ) : (
+                <>
+                  <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Confirm &amp; Add to Curriculum</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -636,7 +872,6 @@ export default function PublicBlueprintPage() {
           />
 
           <aside className="relative z-10 w-full max-w-lg bg-[#11141c] border-l border-white/[0.12] flex flex-col h-full shadow-2xl">
-            {/* Drawer Header */}
             <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/25 text-blue-400 flex items-center justify-center shrink-0">
@@ -645,7 +880,7 @@ export default function PublicBlueprintPage() {
                 <div className="min-w-0">
                   <h2 className="text-sm font-medium text-[#eef0f5]">AI Learning Mentor</h2>
                   <p className="text-[11px] font-mono text-[#7a8296] truncate">
-                    Personal session · {blueprint?.title}
+                    Personal curriculum copy · {blueprint?.title}
                   </p>
                 </div>
               </div>
@@ -674,7 +909,6 @@ export default function PublicBlueprintPage() {
               </div>
             </div>
 
-            {/* Active Milestone Context Selector */}
             {mergedMilestones.length > 0 && (
               <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#0b0d14] flex items-center gap-2">
                 <span className="text-[11px] font-mono text-[#7a8296] shrink-0">Stage focus:</span>
@@ -693,16 +927,8 @@ export default function PublicBlueprintPage() {
               </div>
             )}
 
-            {/* Chat Stream */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-              {loadingEnrollment && !learnerRoadmap ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-2">
-                  <Spinner size="md" />
-                  <p className="text-xs font-mono text-[#7a8296]">
-                    Preparing your private learner workspace…
-                  </p>
-                </div>
-              ) : messages.length === 0 ? (
+              {messages.length === 0 ? (
                 <div className="py-6 space-y-4">
                   <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-1.5">
                     <p className="text-xs font-medium text-[#eef0f5]">
@@ -777,7 +1003,6 @@ export default function PublicBlueprintPage() {
               )}
             </div>
 
-            {/* Composer */}
             <form
               onSubmit={handleSendChat}
               className="p-3.5 border-t border-white/[0.08] bg-[#0b0d14] flex items-end gap-2"

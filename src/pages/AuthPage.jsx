@@ -93,7 +93,8 @@ export default function AuthPage() {
     setFormError('');
     setFormNotice('');
     if (searchParams.has('view') || searchParams.has('verified') || searchParams.has('reset')) {
-      setSearchParams({}, { replace: true });
+      const preservedRedirect = searchParams.get('redirect');
+      setSearchParams(preservedRedirect ? { redirect: preservedRedirect } : {}, { replace: true });
     }
   };
 
@@ -115,7 +116,7 @@ export default function AuthPage() {
     setIsSubmitting(true);
     try {
       if (isSignUp) {
-        const result = await signup(email, password, displayName);
+        const result = await signup(email, password, displayName, redirectTarget);
         if (result?.requiresVerification) {
           setMode('verify_sent');
           setResendCooldown(60);
@@ -161,7 +162,7 @@ export default function AuthPage() {
     setIsSubmitting(true);
     try {
       if (mode === 'verify_sent') {
-        await resendVerificationEmail(email);
+        await resendVerificationEmail(email, redirectTarget);
         setFormNotice('A fresh verification link has been sent to your inbox.');
       } else if (mode === 'forgot_sent') {
         await requestPasswordReset(email);

@@ -31,7 +31,7 @@ export default function Layout({ children }) {
   const navLinks = [
     { label: 'Overview', mobileLabel: 'Home', path: '/dashboard', icon: LayoutDashboard },
     { label: 'New blueprint', mobileLabel: 'New', path: user ? '/wizard' : '/auth', icon: PlusCircle },
-    { label: 'Studio', mobileLabel: 'Studio', path: user ? '/studio' : '/auth', icon: Layers },
+    { label: 'Studio', mobileLabel: 'Studio', path: '/studio', icon: Layers },
     { label: 'Knowledge', mobileLabel: 'KB', path: user ? '/knowledge' : '/auth', icon: BookOpen },
     { label: 'Analytics', mobileLabel: 'Tokens', path: user ? '/analytics' : '/auth', icon: BarChart3 },
     { label: 'Docs', mobileLabel: 'Docs', path: '/docs', icon: FileCode2 },

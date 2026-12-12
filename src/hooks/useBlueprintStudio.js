@@ -233,6 +233,9 @@ export function useBlueprintStudio() {
 
   const saveBlueprint = useCallback(
     async ({ blueprintId = null, blueprint, milestones = [] }) => {
+      if (!user) {
+        throw new Error('Authentication required to create or edit blueprints in Blueprint Studio.');
+      }
       setSaving(true);
       try {
         const nowIso = new Date().toISOString();
@@ -373,6 +376,9 @@ export function useBlueprintStudio() {
 
   const setPublishState = useCallback(
     async (blueprintId, publish) => {
+      if (!user) {
+        throw new Error('Authentication required to publish or unpublish blueprints.');
+      }
       const nextStatus = publish ? 'published' : 'draft';
       const nowIso = new Date().toISOString();
 
@@ -423,6 +429,9 @@ export function useBlueprintStudio() {
 
   const deleteBlueprint = useCallback(
     async (blueprintId) => {
+      if (!user) {
+        throw new Error('Authentication required to delete blueprints.');
+      }
       const store = loadLocalStudioStore(user?.id);
       const nextMap = { ...store.milestonesByBlueprint };
       delete nextMap[blueprintId];

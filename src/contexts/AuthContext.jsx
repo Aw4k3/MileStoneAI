@@ -263,15 +263,23 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Email / Password Sign Up
-  const signup = useCallback(async (email, password, displayName) => {
+  const signup = useCallback(async (email, password, displayName, redirectPath) => {
     setLoading(true);
     try {
       const cleanName = (displayName || '').trim();
+      const emailRedirectUrl =
+        typeof redirectPath === 'string' &&
+        redirectPath.startsWith('/') &&
+        !redirectPath.startsWith('//') &&
+        redirectPath !== '/dashboard'
+          ? `${window.location.origin}/auth?verified=1&redirect=${encodeURIComponent(redirectPath)}`
+          : `${window.location.origin}/auth?verified=1`;
+
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth?verified=1`,
+          emailRedirectTo: emailRedirectUrl,
           data: {
             full_name: cleanName,
           },
@@ -306,12 +314,20 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Resend Email Verification Link
-  const resendVerificationEmail = useCallback(async (email) => {
+  const resendVerificationEmail = useCallback(async (email, redirectPath) => {
+    const emailRedirectUrl =
+      typeof redirectPath === 'string' &&
+      redirectPath.startsWith('/') &&
+      !redirectPath.startsWith('//') &&
+      redirectPath !== '/dashboard'
+        ? `${window.location.origin}/auth?verified=1&redirect=${encodeURIComponent(redirectPath)}`
+        : `${window.location.origin}/auth?verified=1`;
+
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: email.trim(),
       options: {
-        emailRedirectTo: `${window.location.origin}/auth?verified=1`,
+        emailRedirectTo: emailRedirectUrl,
       },
     });
 

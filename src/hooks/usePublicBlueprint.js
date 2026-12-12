@@ -1,51 +1,35 @@
 // src/hooks/usePublicBlueprint.js
-// Loads public published blueprints without authentication, while managing
-// independent per-learner enrollment copies for progress tracking, AI Mentor, and AI Rebalancing.
+// Loads published Blueprint Studio curriculums publicly without authentication,
+// while handling authenticated explicit "Add to My Curriculum" imports into the
+// user's independent Curriculum Overview (`roadmaps` + `milestones` + `deliverables` + `resources`).
 
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { getPacingIntervalDays, normalizePacingKey } from '../lib/constants';
-import { generateUUID } from '../lib/gemini';
-import { rebalanceLearnerBlueprintWithAI } from '../lib/studioApi';
+import {
+  buildImportedCurriculumPayload,
+  loadUserCurriculumLocal,
+  matchImportedBlueprint,
+  rebalanceLearnerBlueprintWithAI,
+  saveUserCurriculumLocal,
+} from '../lib/studioApi';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { findLocalPublishedBlueprintBySlug } from './useBlueprintStudio';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function mapStudioResourceToRoadmapResource(r, milestoneId, idx) {
-  const validTypes = new Set(['course', 'book', 'video', 'docs', 'project']);
-  const rawType = String(r?.type || 'docs').toLowerCase();
-  const mappedType = validTypes.has(rawType)
-    ? rawType
-    : rawType === 'tutorial'
-    ? 'course'
-    : 'docs';
-  return {
-    id: generateUUID(),
-    milestone_id: milestoneId,
-    title: String(r?.title || 'Resource').slice(0, 160),
-    description: String(r?.description || '').slice(0, 300),
-    url: String(r?.url || 'https://developer.mozilla.org/'),
-    type: mappedType,
-    is_free: true,
-    order_index: idx,
-  };
-}
-
-function getLocalEnrollmentKey(userId, blueprintId) {
-  return `milestone_ai_${userId}_studio_enroll_${blueprintId}`;
-}
+export { loadUserCurriculumLocal, matchImportedBlueprint, saveUserCurriculumLocal };
 
 export function usePublicBlueprint(slug) {
   const { user } = useAuth();
-  const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'not_found' | 'error'
+  const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'not_found'
   const [blueprint, setBlueprint] = useState(null);
   const [masterMilestones, setMasterMilestones] = useState([]);
 
-  // Independent learner copy (null until authenticated learner starts interacting or already enrolled)
+  // Learner's independent copy inside Curriculum Overview (null until explicitly added)
   const [learnerRoadmap, setLearnerRoadmap] = useState(null);
   const [learnerMilestones, setLearnerMilestones] = useState([]);
   const [loadingEnrollment, setLoadingEnrollment] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const loadMasterBlueprint = useCallback(async () => {
     const cleanSlug = String(slug || '').trim().toLowerCase();
@@ -66,7 +50,6 @@ export function usePublicBlueprint(slug) {
           setStatus('ready');
           return;
         }
-        // Only fall back to local store if local creator tested offline before deploying SQL
         const localHit = findLocalPublishedBlueprintBySlug(cleanSlug);
         if (localHit) {
           setBlueprint(localHit.blueprint);
@@ -99,230 +82,237 @@ export function usePublicBlueprint(slug) {
     loadMasterBlueprint();
   }, [loadMasterBlueprint]);
 
-  // Load or sync authenticated learner's existing private enrollment without modifying master
+  // Passive lookup: detect whether signed-in user ALREADY added this blueprint to Curriculum Overview.
+  // Never auto-inserts without explicit user confirmation.
   const loadLearnerEnrollment = useCallback(async () => {
     if (!user || !blueprint?.id) {
       setLearnerRoadmap(null);
       setLearnerMilestones([]);
+      setLoadingEnrollment(false);
       return;
     }
 
     setLoadingEnrollment(true);
     try {
+      const localStore = loadUserCurriculumLocal(user.id);
+      const localMatch = matchImportedBlueprint(localStore.roadmaps, blueprint);
+
       if (isSupabaseConfigured) {
-        const query = supabase.from('roadmaps').select('*').eq('user_id', user.id);
-        const { data: existingRm, error } = UUID_RE.test(blueprint.id)
-          ? await query.eq('source_blueprint_id', blueprint.id).maybeSingle()
-          : await query.eq('source_blueprint_slug', blueprint.public_slug).maybeSingle();
+        try {
+          let query = supabase.from('roadmaps').select('*').eq('user_id', user.id);
+          const { data: existingRm, error } = UUID_RE.test(blueprint.id)
+            ? await query.eq('source_blueprint_id', blueprint.id).maybeSingle()
+            : await query.eq('source_blueprint_slug', blueprint.public_slug).maybeSingle();
 
-        if (!error && existingRm) {
-          const { data: msRows } = await supabase
-            .from('milestones')
-            .select('*, resources(*)')
-            .eq('roadmap_id', existingRm.id)
-            .order('order_index', { ascending: true });
+          if (!error) {
+            if (existingRm) {
+              const { data: msRows } = await supabase
+                .from('milestones')
+                .select('*, deliverables(*), resources(*)')
+                .eq('roadmap_id', existingRm.id)
+                .order('order_index', { ascending: true });
 
-          const currentList = Array.isArray(msRows) ? msRows : [];
-          // Sync compatible master updates into learner copy while preserving is_completed & personal dates
-          const bySourceId = new Map();
-          currentList.forEach((m) => {
-            if (m.source_studio_milestone_id) {
-              bySourceId.set(m.source_studio_milestone_id, m);
-            }
-          });
+              const msList = Array.isArray(msRows) ? msRows : [];
+              setLearnerRoadmap(existingRm);
+              setLearnerMilestones(msList);
 
-          const newMasterMilestones = [];
-          const intervalDays = getPacingIntervalDays(existingRm.pacing || blueprint.pacing);
-          const nowMs = Date.now();
-
-          masterMilestones.forEach((mm, idx) => {
-            const matched =
-              bySourceId.get(mm.id) ||
-              (!UUID_RE.test(blueprint.id)
-                ? currentList.find((m) => m.order_index === idx)
-                : null);
-            if (!matched) {
-              const msId = generateUUID();
-              newMasterMilestones.push({
-                id: msId,
-                roadmap_id: existingRm.id,
-                source_studio_milestone_id: mm.id,
-                order_index: idx,
-                estimated_week_offset: idx + 1,
-                title: mm.title,
-                description: mm.description || '',
-                estimated_effort: mm.estimated_effort || '',
-                learning_objectives: mm.learning_objectives || [],
-                key_topics: mm.key_topics || [],
-                study_notes: mm.study_notes || '',
-                practical_exercises: mm.activities || [],
-                additional_instructions: mm.additional_instructions || '',
-                is_completed: false,
-                is_major: false,
-                due_date: new Date(nowMs + (idx + 1) * intervalDays * 86_400_000)
-                  .toISOString()
-                  .slice(0, 10),
-                xp_reward: 100,
-                resources: (mm.resources || []).map((r, rIdx) =>
-                  mapStudioResourceToRoadmapResource(r, msId, rIdx)
-                ),
+              // Keep Dashboard/Roadmap local cache fresh
+              const nextRms = [
+                existingRm,
+                ...localStore.roadmaps.filter((r) => r.id !== existingRm.id),
+              ];
+              saveUserCurriculumLocal(user.id, nextRms, {
+                ...localStore.milestonesMap,
+                [existingRm.id]: msList,
               });
+              return;
             }
-          });
-
-          if (newMasterMilestones.length > 0) {
-            const insertMs = newMasterMilestones.map(({ resources: _r, ...row }) => row);
-            await supabase.from('milestones').insert(insertMs);
-            const allNewRes = newMasterMilestones.flatMap((m) => m.resources);
-            if (allNewRes.length > 0) {
-              await supabase.from('resources').insert(allNewRes);
-            }
-            const { data: refreshed } = await supabase
-              .from('milestones')
-              .select('*, resources(*)')
-              .eq('roadmap_id', existingRm.id)
-              .order('order_index', { ascending: true });
-            setLearnerRoadmap(existingRm);
-            setLearnerMilestones(Array.isArray(refreshed) ? refreshed : currentList);
-            return;
           }
-
-          setLearnerRoadmap(existingRm);
-          setLearnerMilestones(currentList);
-          return;
+        } catch (dbErr) {
+          console.warn('Curriculum lookup notice:', dbErr?.message);
         }
       }
 
-      const localRaw = localStorage.getItem(getLocalEnrollmentKey(user.id, blueprint.id));
-      if (localRaw) {
-        const parsed = JSON.parse(localRaw);
-        setLearnerRoadmap(parsed.roadmap || null);
-        setLearnerMilestones(Array.isArray(parsed.milestones) ? parsed.milestones : []);
+      if (localMatch) {
+        setLearnerRoadmap(localMatch);
+        setLearnerMilestones(localStore.milestonesMap[localMatch.id] || []);
       } else {
         setLearnerRoadmap(null);
         setLearnerMilestones([]);
       }
-    } catch (err) {
-      console.warn('Enrollment load notice:', err.message);
     } finally {
       setLoadingEnrollment(false);
     }
-  }, [user, blueprint, masterMilestones]);
+  }, [user, blueprint]);
 
   useEffect(() => {
     loadLearnerEnrollment();
   }, [loadLearnerEnrollment]);
 
   /**
-   * Lazily clones a private learner roadmap copy owned exclusively by auth user
-   * so progress, chat sessions, and AI rebalancing remain isolated from master & other learners.
+   * Explicit confirmed import into the signed-in user's Curriculum Overview (`roadmaps`).
+   * Prevents duplicate additions cleanly and works identically to AI-generated blueprints.
    */
-  const ensureLearnerEnrollment = useCallback(async () => {
-    if (!user || !blueprint) return null;
-    if (learnerRoadmap) {
-      return { roadmap: learnerRoadmap, milestones: learnerMilestones };
+  const addToMyCurriculum = useCallback(async () => {
+    if (!user) {
+      throw new Error('Authentication required to add blueprints to your curriculum.');
+    }
+    if (!blueprint) {
+      throw new Error('Blueprint metadata unavailable.');
     }
 
-    const rmId = generateUUID();
-    const nowMs = Date.now();
-    const pacing = normalizePacingKey(blueprint.pacing);
-    const intervalDays = getPacingIntervalDays(pacing);
+    setImporting(true);
+    try {
+      const localStore = loadUserCurriculumLocal(user.id);
+      const existingLocal = matchImportedBlueprint(localStore.roadmaps, blueprint);
 
-    const isDbMaster = UUID_RE.test(blueprint.id || '');
-    const roadmapRow = {
-      id: rmId,
-      user_id: user.id,
-      source_blueprint_id: isDbMaster ? blueprint.id : null,
-      source_blueprint_slug: blueprint.public_slug,
-      title: blueprint.title,
-      goal_summary: blueprint.description || '',
-      difficulty: ['beginner', 'intermediate', 'advanced'].includes(blueprint.difficulty)
-        ? blueprint.difficulty
-        : 'intermediate',
-      duration_months: Math.max(1, Math.min(24, Number(blueprint.estimated_months) || 1)),
-      estimated_duration_weeks: Math.max(1, (Number(blueprint.estimated_months) || 1) * 4),
-      pacing,
-      key_outcomes: Array.isArray(blueprint.key_outcomes) ? blueprint.key_outcomes : [],
-      gemini_model: 'flash',
-      ai_model: 'studio-copy',
-      status: 'active',
-    };
+      if (isSupabaseConfigured) {
+        try {
+          const { data: existingDb, error: lookupErr } = UUID_RE.test(blueprint.id)
+            ? await supabase
+                .from('roadmaps')
+                .select('*')
+                .eq('user_id', user.id)
+                .eq('source_blueprint_id', blueprint.id)
+                .maybeSingle()
+            : await supabase
+                .from('roadmaps')
+                .select('*')
+                .eq('user_id', user.id)
+                .eq('source_blueprint_slug', blueprint.public_slug)
+                .maybeSingle();
 
-    const msRows = masterMilestones.map((mm, idx) => {
-      const msId = generateUUID();
-      return {
-        id: msId,
-        roadmap_id: rmId,
-        source_studio_milestone_id: isDbMaster && UUID_RE.test(mm.id || '') ? mm.id : null,
-        order_index: idx,
-        estimated_week_offset: idx + 1,
-        title: mm.title,
-        description: mm.description || '',
-        estimated_effort: mm.estimated_effort || '',
-        learning_objectives: mm.learning_objectives || [],
-        key_topics: mm.key_topics || [],
-        study_notes: mm.study_notes || '',
-        practical_exercises: mm.activities || [],
-        additional_instructions: mm.additional_instructions || '',
-        is_completed: false,
-        is_major: idx === masterMilestones.length - 1,
-        due_date: new Date(nowMs + (idx + 1) * intervalDays * 86_400_000)
-          .toISOString()
-          .slice(0, 10),
-        xp_reward: 100,
-        resources: (mm.resources || []).map((r, rIdx) =>
-          mapStudioResourceToRoadmapResource(r, msId, rIdx)
-        ),
-      };
-    });
-
-    if (isSupabaseConfigured) {
-      await supabase.from('profiles').upsert(
-        {
-          id: user.id,
-          email: user.email || '',
-          display_name: user.display_name || user.email?.split('@')[0] || 'Learner',
-        },
-        { onConflict: 'id' }
-      );
-
-      const { error: rmErr } = await supabase.from('roadmaps').insert(roadmapRow);
-      if (rmErr) throw rmErr;
-
-      if (msRows.length > 0) {
-        const cleanMs = msRows.map(({ resources: _r, ...row }) => row);
-        const { error: msErr } = await supabase.from('milestones').insert(cleanMs);
-        if (msErr) throw msErr;
-
-        const allResources = msRows.flatMap((m) => m.resources);
-        if (allResources.length > 0) {
-          await supabase.from('resources').insert(allResources);
+          if (!lookupErr && existingDb) {
+            const { data: msRows } = await supabase
+              .from('milestones')
+              .select('*, deliverables(*), resources(*)')
+              .eq('roadmap_id', existingDb.id)
+              .order('order_index', { ascending: true });
+            const msList = Array.isArray(msRows) ? msRows : [];
+            setLearnerRoadmap(existingDb);
+            setLearnerMilestones(msList);
+            return { alreadyAdded: true, roadmap: existingDb, milestones: msList };
+          }
+        } catch {
+          // continue cleanly to local duplicate check
         }
       }
-    }
 
-    try {
-      localStorage.setItem(
-        getLocalEnrollmentKey(user.id, blueprint.id),
-        JSON.stringify({ roadmap: roadmapRow, milestones: msRows })
+      if (existingLocal || learnerRoadmap) {
+        const dupRm = learnerRoadmap || existingLocal;
+        const dupMs =
+          learnerMilestones.length > 0
+            ? learnerMilestones
+            : localStore.milestonesMap[dupRm.id] || [];
+        setLearnerRoadmap(dupRm);
+        setLearnerMilestones(dupMs);
+        return { alreadyAdded: true, roadmap: dupRm, milestones: dupMs };
+      }
+
+      const { roadmapRow, msRows } = buildImportedCurriculumPayload({
+        userId: user.id,
+        blueprint,
+        masterMilestones,
+      });
+
+      // Persist immediately into standard Curriculum Overview localStorage caches
+      saveUserCurriculumLocal(
+        user.id,
+        [roadmapRow, ...localStore.roadmaps],
+        {
+          ...localStore.milestonesMap,
+          [roadmapRow.id]: msRows,
+        }
       );
-    } catch {
-      // non-fatal
-    }
 
-    setLearnerRoadmap(roadmapRow);
-    setLearnerMilestones(msRows);
-    return { roadmap: roadmapRow, milestones: msRows };
+      if (isSupabaseConfigured) {
+        await supabase.from('profiles').upsert(
+          {
+            id: user.id,
+            email: user.email || '',
+            display_name: user.display_name || user.email?.split('@')[0] || 'Learner',
+          },
+          { onConflict: 'id' }
+        );
+
+        let { error: rmErr } = await supabase.from('roadmaps').insert(roadmapRow);
+        if (rmErr && (rmErr.code === 'PGRST204' || /source_blueprint/i.test(rmErr.message || ''))) {
+          // Graceful fallback if SQL migration columns aren't pushed yet
+          const {
+            source_blueprint_id: _s1,
+            source_blueprint_slug: _s2,
+            ...baseRoadmap
+          } = roadmapRow;
+          const retryRes = await supabase.from('roadmaps').insert(baseRoadmap);
+          rmErr = retryRes.error;
+        }
+        if (rmErr) throw rmErr;
+
+        if (msRows.length > 0) {
+          const cleanMsFull = msRows.map(
+            ({ deliverables: _d, resources: _r, ...row }) => row
+          );
+          let { error: msErr } = await supabase.from('milestones').insert(cleanMsFull);
+
+          if (
+            msErr &&
+            (msErr.code === 'PGRST204' ||
+              /study_notes|key_topics|source_studio_milestone_id|estimated_effort|additional_instructions/i.test(
+                msErr.message || ''
+              ))
+          ) {
+            const cleanMsBase = cleanMsFull.map(
+              ({
+                source_studio_milestone_id: _m1,
+                estimated_effort: _m2,
+                key_topics: _m3,
+                study_notes: _m4,
+                additional_instructions: _m5,
+                ...baseRow
+              }) => baseRow
+            );
+            const retryMs = await supabase.from('milestones').insert(cleanMsBase);
+            msErr = retryMs.error;
+          }
+          if (msErr) throw msErr;
+
+          const allDeliverables = msRows.flatMap((m) => m.deliverables || []);
+          const allResources = msRows.flatMap((m) => m.resources || []);
+          await Promise.all([
+            allDeliverables.length > 0
+              ? supabase.from('deliverables').insert(
+                  allDeliverables.map((d) => ({
+                    id: d.id,
+                    milestone_id: d.milestone_id,
+                    title: d.title,
+                    is_completed: d.is_completed,
+                    order_index: d.order_index,
+                  }))
+                )
+              : Promise.resolve(),
+            allResources.length > 0
+              ? supabase.from('resources').insert(allResources)
+              : Promise.resolve(),
+          ]);
+        }
+      }
+
+      setLearnerRoadmap(roadmapRow);
+      setLearnerMilestones(msRows);
+      return { alreadyAdded: false, roadmap: roadmapRow, milestones: msRows };
+    } finally {
+      setImporting(false);
+    }
   }, [user, blueprint, masterMilestones, learnerRoadmap, learnerMilestones]);
 
   const toggleLearnerMilestone = useCallback(
     async (masterMilestoneId) => {
-      if (!user) return null;
-      const enrolled = await ensureLearnerEnrollment();
-      if (!enrolled) return null;
+      if (!user || !learnerRoadmap) {
+        return { requiresAdd: true };
+      }
 
       const masterIdx = masterMilestones.findIndex((mm) => mm.id === masterMilestoneId);
-      const target = enrolled.milestones.find(
+      const target = learnerMilestones.find(
         (m) =>
           m.source_studio_milestone_id === masterMilestoneId ||
           m.id === masterMilestoneId ||
@@ -333,23 +323,21 @@ export function usePublicBlueprint(slug) {
       const nextCompleted = !target.is_completed;
       const nowIso = nextCompleted ? new Date().toISOString() : null;
 
-      const nextList = enrolled.milestones.map((m) =>
+      const nextList = learnerMilestones.map((m) =>
         m.id === target.id ? { ...m, is_completed: nextCompleted, completed_at: nowIso } : m
       );
       setLearnerMilestones(nextList);
 
       const allDone = nextList.length > 0 && nextList.every((m) => m.is_completed);
-      const nextRm = { ...enrolled.roadmap, status: allDone ? 'completed' : 'active' };
+      const nextRm = { ...learnerRoadmap, status: allDone ? 'completed' : 'active' };
       setLearnerRoadmap(nextRm);
 
-      try {
-        localStorage.setItem(
-          getLocalEnrollmentKey(user.id, blueprint.id),
-          JSON.stringify({ roadmap: nextRm, milestones: nextList })
-        );
-      } catch {
-        // non-fatal
-      }
+      const store = loadUserCurriculumLocal(user.id);
+      saveUserCurriculumLocal(
+        user.id,
+        store.roadmaps.map((r) => (r.id === nextRm.id ? nextRm : r)),
+        { ...store.milestonesMap, [nextRm.id]: nextList }
+      );
 
       if (isSupabaseConfigured) {
         await Promise.all([
@@ -357,32 +345,32 @@ export function usePublicBlueprint(slug) {
             .from('milestones')
             .update({ is_completed: nextCompleted, completed_at: nowIso })
             .eq('id', target.id)
-            .eq('roadmap_id', enrolled.roadmap.id),
+            .eq('roadmap_id', nextRm.id),
           supabase
             .from('roadmaps')
             .update({ status: nextRm.status })
-            .eq('id', enrolled.roadmap.id)
+            .eq('id', nextRm.id)
             .eq('user_id', user.id),
         ]);
       }
 
       return { completed: nextCompleted, milestone: target, allDone };
     },
-    [user, blueprint, ensureLearnerEnrollment]
+    [user, learnerRoadmap, learnerMilestones, masterMilestones]
   );
 
   const runPersonalAiRebalance = useCallback(
     async ({ hoursPerWeek, strugglingTopics, learnerGoal }) => {
-      if (!user || !blueprint) return null;
-      const enrolled = await ensureLearnerEnrollment();
-      if (!enrolled) return null;
+      if (!user || !learnerRoadmap) {
+        throw new Error('Add this blueprint to your curriculum before running AI Rebalance.');
+      }
 
-      const completed = enrolled.milestones.filter((m) => m.is_completed);
-      const remaining = enrolled.milestones.filter((m) => !m.is_completed);
+      const completed = learnerMilestones.filter((m) => m.is_completed);
+      const remaining = learnerMilestones.filter((m) => !m.is_completed);
 
       const result = await rebalanceLearnerBlueprintWithAI({
         blueprintTitle: blueprint.title,
-        currentPacing: enrolled.roadmap.pacing,
+        currentPacing: learnerRoadmap.pacing,
         hoursPerWeek,
         strugglingTopics,
         learnerGoal,
@@ -400,7 +388,7 @@ export function usePublicBlueprint(slug) {
         byId.set(String(adj.id), adj);
       });
 
-      const nextList = enrolled.milestones.map((m) => {
+      const nextList = learnerMilestones.map((m) => {
         if (m.is_completed) return m;
         const adj = byId.get(m.id);
         if (!adj) return m;
@@ -416,26 +404,24 @@ export function usePublicBlueprint(slug) {
       });
 
       const nextRm = {
-        ...enrolled.roadmap,
-        pacing: result.recommended_pacing || enrolled.roadmap.pacing,
+        ...learnerRoadmap,
+        pacing: result.recommended_pacing || learnerRoadmap.pacing,
       };
       setLearnerRoadmap(nextRm);
       setLearnerMilestones(nextList);
 
-      try {
-        localStorage.setItem(
-          getLocalEnrollmentKey(user.id, blueprint.id),
-          JSON.stringify({ roadmap: nextRm, milestones: nextList })
-        );
-      } catch {
-        // non-fatal
-      }
+      const store = loadUserCurriculumLocal(user.id);
+      saveUserCurriculumLocal(
+        user.id,
+        store.roadmaps.map((r) => (r.id === nextRm.id ? nextRm : r)),
+        { ...store.milestonesMap, [nextRm.id]: nextList }
+      );
 
       if (isSupabaseConfigured) {
         await supabase
           .from('roadmaps')
           .update({ pacing: nextRm.pacing })
-          .eq('id', enrolled.roadmap.id)
+          .eq('id', nextRm.id)
           .eq('user_id', user.id);
 
         await Promise.all(
@@ -447,20 +433,18 @@ export function usePublicBlueprint(slug) {
                 .update({
                   due_date: m.due_date,
                   estimated_week_offset: m.estimated_week_offset,
-                  additional_instructions: m.additional_instructions,
                 })
                 .eq('id', m.id)
-                .eq('roadmap_id', enrolled.roadmap.id)
+                .eq('roadmap_id', nextRm.id)
             )
         );
       }
 
       return result;
     },
-    [user, blueprint, ensureLearnerEnrollment]
+    [user, blueprint, learnerRoadmap, learnerMilestones]
   );
 
-  // Merge live master content with learner's independent progress & personalized dates cleanly
   const mergedMilestones = masterMilestones.map((mm, idx) => {
     const personal = learnerMilestones.find(
       (lm) =>
@@ -470,7 +454,6 @@ export function usePublicBlueprint(slug) {
     return {
       ...mm,
       order_index: idx,
-      // Keep live creator content primary for materials, overlay personal completion/schedule
       learnerMilestoneId: personal?.id || null,
       is_completed: Boolean(personal?.is_completed),
       completed_at: personal?.completed_at || null,
@@ -486,9 +469,11 @@ export function usePublicBlueprint(slug) {
     mergedMilestones,
     learnerRoadmap,
     learnerMilestones,
+    isAddedToCurriculum: Boolean(learnerRoadmap),
     loadingEnrollment,
+    importing,
     refreshPublicBlueprint: loadMasterBlueprint,
-    ensureLearnerEnrollment,
+    addToMyCurriculum,
     toggleLearnerMilestone,
     runPersonalAiRebalance,
   };
