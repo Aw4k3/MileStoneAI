@@ -4,18 +4,18 @@
 
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
   CheckCircle2,
   Edit3,
   Eye,
   Globe,
-  Layers,
   Lock,
   Plus,
   QrCode,
   Save,
-  Sparkles,
+  Wand2,
   X,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
@@ -78,6 +78,7 @@ export default function BlueprintEditorPage() {
   const [formError, setFormError] = useState('');
   const [noticeMessage, setNoticeMessage] = useState('');
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   // Load existing blueprint for edit/preview
   useEffect(() => {
@@ -474,41 +475,39 @@ export default function BlueprintEditorPage() {
     <Layout>
       <div className="space-y-6">
         {/* Top Action & Preview Bar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               to="/studio"
-              className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#11141c] text-[#a3a9b8] hover:text-[#eef0f5] flex items-center justify-center shrink-0"
+              className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#11141c] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/[0.16] flex items-center justify-center shrink-0 transition-colors"
               aria-label="Back to Blueprint Studio"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <ArrowLeft className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs font-mono">
-                <span className="text-blue-400 inline-flex items-center gap-1">
-                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                  Blueprint Editor
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] border ${
-                    isPublished
-                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
-                      : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-                  }`}
-                >
-                  {isPublished ? <Globe className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
-                  {isPublished ? 'Published' : 'Draft'}
-                </span>
-              </div>
-              <h1 className="text-lg sm:text-xl font-medium text-[#eef0f5] truncate">
-                {blueprint.title?.trim() || 'Untitled learning blueprint'}
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+              <h1 className="text-xl sm:text-2xl font-medium tracking-tight text-[#eef0f5] truncate">
+                {blueprint.title?.trim() || 'New learning blueprint'}
               </h1>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border shrink-0 ${
+                  isPublished
+                    ? 'bg-emerald-500/10 text-[#4cc38a] border-emerald-500/25'
+                    : 'bg-[#1a1e28] text-[#a3a9b8] border-white/[0.08]'
+                }`}
+              >
+                {isPublished ? (
+                  <Globe className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                ) : (
+                  <Lock className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                )}
+                {isPublished ? 'Published' : 'Draft'}
+              </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Edit / Exact Preview Switcher */}
-            <div className="inline-flex seg-track p-1 text-xs" role="tablist">
+            <div className="inline-flex seg-track text-xs" role="tablist" aria-label="Editor view">
               <button
                 type="button"
                 role="tab"
@@ -518,7 +517,7 @@ export default function BlueprintEditorPage() {
                   viewMode === 'edit' ? 'seg-tab-active' : ''
                 }`}
               >
-                <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                <Edit3 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                 <span>Edit</span>
               </button>
               <button
@@ -530,7 +529,7 @@ export default function BlueprintEditorPage() {
                   viewMode === 'preview' ? 'seg-tab-active' : ''
                 }`}
               >
-                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                <Eye className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                 <span>Preview</span>
               </button>
             </div>
@@ -541,7 +540,11 @@ export default function BlueprintEditorPage() {
               disabled={saving}
               className="btn-secondary h-9 px-3.5 text-xs disabled:opacity-50"
             >
-              {saving ? <Spinner size="sm" /> : <Save className="w-3.5 h-3.5" aria-hidden="true" />}
+              {saving ? (
+                <Spinner size="sm" />
+              ) : (
+                <Save className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+              )}
               <span>{isPublished ? 'Save changes' : 'Save draft'}</span>
             </button>
 
@@ -552,7 +555,7 @@ export default function BlueprintEditorPage() {
                   onClick={() => setQrModalOpen(true)}
                   className="btn-primary h-9 px-3.5 text-xs"
                 >
-                  <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                  <QrCode className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                   <span>QR &amp; Public Link</span>
                 </button>
                 <button
@@ -574,7 +577,7 @@ export default function BlueprintEditorPage() {
                 {saving ? (
                   <Spinner size="sm" />
                 ) : (
-                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Globe className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                 )}
                 <span>Publish blueprint</span>
               </button>
@@ -599,7 +602,7 @@ export default function BlueprintEditorPage() {
         {noticeMessage && (
           <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              <CheckCircle2 className="w-4 h-4 text-[#4cc38a] shrink-0" strokeWidth={1.5} aria-hidden="true" />
               <span>{noticeMessage}</span>
             </div>
             {isPublished && (
@@ -617,9 +620,9 @@ export default function BlueprintEditorPage() {
         {/* EXACT LEARNER PREVIEW MODE */}
         {viewMode === 'preview' ? (
           <div className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-[#11141c] border border-white/[0.1] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-[#11141c] border border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs">
               <span className="text-[#a3a9b8]">
-                Reviewing exact learner view before publishing. Switch back to Editor to refine or click Publish to generate your share link and QR code.
+                Reviewing the exact learner page before publishing. Return to Edit to adjust content, or publish to generate a share link and branded QR code.
               </span>
               <button
                 type="button"
@@ -638,210 +641,261 @@ export default function BlueprintEditorPage() {
             />
           </div>
         ) : (
-          /* EDITOR MODE */
-          <div className="space-y-6">
-            {/* Creation Mode Banner / AI Generator Toggle */}
-            <section className="rounded-2xl bg-[#11141c] border border-white/[0.1] p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <h2 className="text-sm font-medium text-[#eef0f5] flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-blue-400" aria-hidden="true" />
-                    <span>Creation mode: Manual or AI-assisted</span>
+          /* EDITOR WORKBENCH */
+          <div className="space-y-8">
+            {/* Section 1: Authoring Mode (Manual or AI-Assisted) */}
+            <section className="rounded-2xl bg-[#11141c] border border-white/[0.08] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="text-base font-medium text-[#eef0f5]">
+                    Creation mode
                   </h2>
-                  <p className="text-xs text-[#7a8296]">
-                    Fill the course details and milestones manually below, or generate a full curriculum draft with live link verification.
+                  <p className="text-xs text-[#7a8296] max-w-xl">
+                    {showAiPanel
+                      ? 'Describe your goal to generate structured milestones with HTTP-verified external links, then customize any section.'
+                      : 'Build course details and curriculum stages manually below, or switch to AI-assisted to synthesize an editable starting draft.'}
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowAiPanel((prev) => !prev)}
-                  className={`h-9 px-3.5 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
-                    showAiPanel
-                      ? 'bg-blue-500/15 border-blue-500/35 text-blue-300'
-                      : 'bg-[#0b0d14] border-white/[0.1] text-[#eef0f5] hover:border-blue-500/35'
-                  }`}
+                <div
+                  className="inline-flex seg-track text-xs self-start shrink-0"
+                  role="tablist"
+                  aria-label="Creation mode"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
-                  <span>{showAiPanel ? 'Hide AI generator' : 'Generate with AI'}</span>
-                </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!showAiPanel}
+                    onClick={() => setShowAiPanel(false)}
+                    className={`h-8 px-3 font-medium seg-tab ${
+                      !showAiPanel ? 'seg-tab-active' : ''
+                    }`}
+                  >
+                    Manual builder
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={showAiPanel}
+                    onClick={() => setShowAiPanel(true)}
+                    className={`h-8 px-3 font-medium seg-tab inline-flex items-center gap-1.5 ${
+                      showAiPanel ? 'seg-tab-active' : ''
+                    }`}
+                  >
+                    <Wand2
+                      className={`w-3.5 h-3.5 ${showAiPanel ? 'text-blue-400' : 'text-[#7a8296]'}`}
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                    <span>AI-assisted draft</span>
+                  </button>
+                </div>
               </div>
 
-              {showAiPanel && (
-                <form
-                  onSubmit={handleGenerateAiBlueprint}
-                  className="pt-4 border-t border-white/[0.08] space-y-4"
-                >
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="ai-blueprint-goal"
-                      className="block text-xs font-mono text-[#a3a9b8]"
-                    >
-                      Course topic, learning goal, or curriculum brief *
-                    </label>
-                    <textarea
-                      id="ai-blueprint-goal"
-                      rows={3}
-                      value={aiGoal}
-                      onChange={(e) => setAiGoal(e.target.value)}
-                      placeholder="e.g., Full-stack Rust web services with Axum, SQLx PostgreSQL, authentication, testing, and Docker deployment"
-                      className="input-base text-xs sm:text-sm"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <AnimatePresence initial={false}>
+                {showAiPanel && (
+                  <motion.form
+                    initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    onSubmit={handleGenerateAiBlueprint}
+                    className="pt-5 border-t border-white/[0.08] space-y-4"
+                  >
                     <div className="space-y-1.5">
-                      <label className="block text-xs font-mono text-[#a3a9b8]">
-                        Preferred duration (optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={aiDuration}
-                        onChange={(e) => setAiDuration(e.target.value)}
-                        placeholder="e.g., 8 weeks"
-                        className="input-base text-xs py-2"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-mono text-[#a3a9b8]">
-                        Target difficulty
-                      </label>
-                      <select
-                        value={aiDifficulty}
-                        onChange={(e) => setAiDifficulty(e.target.value)}
-                        className="input-base text-xs py-2 capitalize"
+                      <label
+                        htmlFor="ai-blueprint-goal"
+                        className="block text-xs font-medium text-[#a3a9b8]"
                       >
-                        {DIFFICULTY_OPTIONS.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
+                        Course topic, learning goal, or curriculum brief
+                      </label>
+                      <textarea
+                        id="ai-blueprint-goal"
+                        rows={3}
+                        value={aiGoal}
+                        onChange={(e) => setAiGoal(e.target.value)}
+                        placeholder="Full-stack Rust web services with Axum, SQLx PostgreSQL, authentication, testing, and Docker deployment"
+                        className="input-field text-sm resize-y"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="ai-target-duration"
+                          className="block text-xs font-medium text-[#a3a9b8]"
+                        >
+                          Preferred duration
+                        </label>
+                        <input
+                          id="ai-target-duration"
+                          type="text"
+                          value={aiDuration}
+                          onChange={(e) => setAiDuration(e.target.value)}
+                          placeholder="8 weeks"
+                          className="input-field h-10 text-sm"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="ai-target-difficulty"
+                          className="block text-xs font-medium text-[#a3a9b8]"
+                        >
+                          Target difficulty
+                        </label>
+                        <select
+                          id="ai-target-difficulty"
+                          value={aiDifficulty}
+                          onChange={(e) => setAiDifficulty(e.target.value)}
+                          className="input-field h-10 text-sm capitalize"
+                        >
+                          {DIFFICULTY_OPTIONS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="ai-milestone-count"
+                          className="block text-xs font-medium text-[#a3a9b8]"
+                        >
+                          Milestones count
+                        </label>
+                        <input
+                          id="ai-milestone-count"
+                          type="number"
+                          min={3}
+                          max={12}
+                          value={aiCount}
+                          onChange={(e) => setAiCount(e.target.value)}
+                          placeholder="Auto (5–7)"
+                          className="input-field h-10 text-sm font-mono tnum"
+                        />
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-xs font-mono text-[#a3a9b8]">
-                        Milestones count (optional)
+                      <label
+                        htmlFor="ai-focus-notes"
+                        className="block text-xs font-medium text-[#a3a9b8]"
+                      >
+                        Emphasis or style notes
                       </label>
                       <input
-                        type="number"
-                        min={3}
-                        max={12}
-                        value={aiCount}
-                        onChange={(e) => setAiCount(e.target.value)}
-                        placeholder="Auto (5-7)"
-                        className="input-base text-xs py-2"
+                        id="ai-focus-notes"
+                        type="text"
+                        value={aiNotes}
+                        onChange={(e) => setAiNotes(e.target.value)}
+                        placeholder="Emphasize hands-on CLI benchmarks, official docs, and real debugging labs"
+                        className="input-field h-10 text-sm"
                       />
                     </div>
-                  </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-mono text-[#a3a9b8]">
-                      Additional emphasis or style notes (optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={aiNotes}
-                      onChange={(e) => setAiNotes(e.target.value)}
-                      placeholder="e.g., Emphasize hands-on CLI benchmarks, official docs, and real debugging labs"
-                      className="input-base text-xs py-2"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-[11px] text-[#7a8296]">
-                      AI-recommended URLs are probed over HTTP and unverified/dead links are automatically stripped.
-                    </p>
-                    <button
-                      type="submit"
-                      disabled={isGeneratingAi}
-                      className="btn-primary h-9 px-4 text-xs disabled:opacity-50"
-                    >
-                      {isGeneratingAi ? (
-                        <>
-                          <Spinner size="sm" />
-                          <span>Generating &amp; verifying links…</span>
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Generate full curriculum</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              )}
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-[#7a8296]">
+                        Suggested external URLs are verified via HTTP and broken links are omitted
+                      </p>
+                      <button
+                        type="submit"
+                        disabled={isGeneratingAi}
+                        className="btn-primary h-10 px-4 text-xs sm:text-sm disabled:opacity-50"
+                      >
+                        {isGeneratingAi ? (
+                          <>
+                            <Spinner size="sm" />
+                            <span>Generating &amp; verifying links…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                            <span>Generate blueprint draft</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </motion.form>
+                )}
+              </AnimatePresence>
             </section>
 
-            {/* Course Information Card */}
-            <section className="rounded-2xl bg-[#11141c] border border-white/[0.1] p-5 sm:p-6 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
-                <h2 className="text-base font-medium text-[#eef0f5]">
-                  Course details &amp; structure
-                </h2>
-                <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-[#0b0d14] border border-white/[0.08] text-blue-400 tnum">
-                  Total Milestones: {milestones.length}
+            {/* Section 2: Course Details & Structure */}
+            <section className="rounded-2xl bg-[#11141c] border border-white/[0.08] p-5 sm:p-6 space-y-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-4 border-b border-white/[0.08]">
+                <div>
+                  <h2 className="text-base font-medium text-[#eef0f5]">
+                    Course details &amp; structure
+                  </h2>
+                  <p className="text-xs text-[#7a8296] mt-0.5">
+                    Define core course overview, study timeline calibration, and learner outcomes
+                  </p>
+                </div>
+                <span className="text-xs font-mono tnum text-[#7a8296]">
+                  {milestones.length} {milestones.length === 1 ? 'milestone' : 'milestones'}
                 </span>
               </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="blueprint-course-name"
-                  className="block text-xs font-mono text-[#a3a9b8]"
-                >
-                  Course Name *
-                </label>
-                <input
-                  id="blueprint-course-name"
-                  type="text"
-                  value={blueprint.title}
-                  onChange={(e) => updateBlueprintField('title', e.target.value)}
-                  placeholder="e.g., Applied Distributed Systems Engineering"
-                  className="input-base text-sm sm:text-base font-medium"
-                />
-              </div>
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="blueprint-course-name"
+                    className="block text-xs font-medium text-[#a3a9b8]"
+                  >
+                    Course name
+                  </label>
+                  <input
+                    id="blueprint-course-name"
+                    type="text"
+                    value={blueprint.title}
+                    onChange={(e) => updateBlueprintField('title', e.target.value)}
+                    placeholder="Applied Distributed Systems Engineering"
+                    className="input-field h-10 text-sm sm:text-base font-medium"
+                  />
+                </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="blueprint-course-description"
-                  className="block text-xs font-mono text-[#a3a9b8]"
-                >
-                  Course Description *
-                </label>
-                <textarea
-                  id="blueprint-course-description"
-                  rows={4}
-                  value={blueprint.description}
-                  onChange={(e) => updateBlueprintField('description', e.target.value)}
-                  placeholder="Explain what this curriculum covers, its purpose, prerequisites, and what learners will build or master."
-                  className="input-base text-xs sm:text-sm resize-y"
-                />
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="blueprint-course-description"
+                    className="block text-xs font-medium text-[#a3a9b8]"
+                  >
+                    Course description
+                  </label>
+                  <textarea
+                    id="blueprint-course-description"
+                    rows={4}
+                    value={blueprint.description}
+                    onChange={(e) => updateBlueprintField('description', e.target.value)}
+                    placeholder="Explain what this curriculum covers, prerequisites, and what learners will build or master"
+                    className="input-field text-sm resize-y"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                   <label
                     htmlFor="blueprint-duration-label"
-                    className="block text-xs font-mono text-[#a3a9b8]"
+                    className="block text-xs font-medium text-[#a3a9b8]"
                   >
-                    Estimated Duration
+                    Estimated duration
                   </label>
                   <input
                     id="blueprint-duration-label"
                     type="text"
                     value={blueprint.duration_label}
                     onChange={(e) => updateBlueprintField('duration_label', e.target.value)}
-                    placeholder="e.g., 8 weeks"
-                    className="input-base text-xs sm:text-sm"
+                    placeholder="8 weeks"
+                    className="input-field h-10 text-sm"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor="blueprint-estimated-months"
-                    className="block text-xs font-mono text-[#a3a9b8]"
+                    className="block text-xs font-medium text-[#a3a9b8]"
                   >
                     Months equivalent
                   </label>
@@ -857,14 +911,14 @@ export default function BlueprintEditorPage() {
                         Math.max(1, Number.parseInt(e.target.value || '1', 10) || 1)
                       )
                     }
-                    className="input-base text-xs sm:text-sm font-mono tnum"
+                    className="input-field h-10 text-sm font-mono tnum"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor="blueprint-difficulty"
-                    className="block text-xs font-mono text-[#a3a9b8]"
+                    className="block text-xs font-medium text-[#a3a9b8]"
                   >
                     Difficulty level
                   </label>
@@ -872,7 +926,7 @@ export default function BlueprintEditorPage() {
                     id="blueprint-difficulty"
                     value={blueprint.difficulty}
                     onChange={(e) => updateBlueprintField('difficulty', e.target.value)}
-                    className="input-base text-xs sm:text-sm capitalize"
+                    className="input-field h-10 text-sm capitalize"
                   >
                     {DIFFICULTY_OPTIONS.map((d) => (
                       <option key={d} value={d}>
@@ -885,7 +939,7 @@ export default function BlueprintEditorPage() {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="blueprint-pacing"
-                    className="block text-xs font-mono text-[#a3a9b8]"
+                    className="block text-xs font-medium text-[#a3a9b8]"
                   >
                     Default learner pacing
                   </label>
@@ -893,7 +947,7 @@ export default function BlueprintEditorPage() {
                     id="blueprint-pacing"
                     value={blueprint.pacing}
                     onChange={(e) => updateBlueprintField('pacing', e.target.value)}
-                    className="input-base text-xs sm:text-sm"
+                    className="input-field h-10 text-sm"
                   >
                     {PACING_OPTIONS.map((opt) => (
                       <option key={opt.id} value={opt.id}>
@@ -905,38 +959,38 @@ export default function BlueprintEditorPage() {
               </div>
 
               {/* Key Outcomes */}
-              <div className="space-y-2 pt-2 border-t border-white/[0.08]">
+              <div className="space-y-3 pt-5 border-t border-white/[0.08]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono text-[#a3a9b8]">
-                    What learners will achieve (key outcomes)
+                  <span className="text-xs font-medium text-[#a3a9b8]">
+                    Learning outcomes
                   </span>
                   <button
                     type="button"
                     onClick={addOutcome}
-                    className="text-[11px] font-mono text-blue-400 hover:text-blue-300 inline-flex items-center gap-1"
+                    className="text-xs text-[#a3a9b8] hover:text-[#eef0f5] inline-flex items-center gap-1 transition-colors"
                   >
-                    <Plus className="w-3 h-3" aria-hidden="true" />
+                    <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                     <span>Add outcome</span>
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {(blueprint.key_outcomes || []).map((outcome, oIdx) => (
                     <div key={oIdx} className="flex items-center gap-2">
                       <input
                         type="text"
                         value={outcome}
                         onChange={(e) => updateOutcome(oIdx, e.target.value)}
-                        placeholder={`Key outcome #${oIdx + 1}`}
-                        className="input-base text-xs py-2 flex-1"
+                        placeholder={`Key outcome ${oIdx + 1}`}
+                        className="input-field h-9 py-1.5 text-xs flex-1"
                       />
                       <button
                         type="button"
                         onClick={() => removeOutcome(oIdx)}
-                        className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-rose-400 flex items-center justify-center shrink-0"
+                        className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#07080d] text-[#7a8296] hover:text-[#e5484d] hover:border-rose-500/30 flex items-center justify-center shrink-0 transition-colors"
                         aria-label={`Remove outcome ${oIdx + 1}`}
                       >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <X className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -944,15 +998,20 @@ export default function BlueprintEditorPage() {
               </div>
             </section>
 
-            {/* Milestones Management Section */}
+            {/* Section 3: Milestones Outliner */}
             <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
                 <div>
-                  <h2 className="text-base sm:text-lg font-medium text-[#eef0f5]">
-                    Milestones ({milestones.length})
-                  </h2>
-                  <p className="text-xs text-[#7a8296]">
-                    Drag cards or use arrows to reorder stages. Add learning notes, objectives, links, and practical activities freely.
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-base sm:text-lg font-medium text-[#eef0f5]">
+                      Milestones
+                    </h2>
+                    <span className="text-xs font-mono tnum text-[#7a8296]">
+                      {milestones.length} {milestones.length === 1 ? 'stage' : 'stages'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#7a8296] mt-0.5">
+                    Drag cards or use row controls to sequence stages, add study materials, external links, and exercises
                   </p>
                 </div>
 
@@ -966,7 +1025,7 @@ export default function BlueprintEditorPage() {
                           allOpen ? new Set() : new Set(milestones.map((m) => m.id))
                         );
                       }}
-                      className="btn-secondary h-9 px-3 text-xs"
+                      className="btn-ghost h-9 px-3 text-xs"
                     >
                       {milestones.every((m) => expandedIds.has(m.id))
                         ? 'Collapse all'
@@ -979,7 +1038,7 @@ export default function BlueprintEditorPage() {
                     onClick={handleAddMilestone}
                     className="btn-primary h-9 px-3.5 text-xs"
                   >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                     <span>Add milestone</span>
                   </button>
                 </div>
@@ -1011,13 +1070,13 @@ export default function BlueprintEditorPage() {
                 ))}
               </div>
 
-              <div className="flex justify-center pt-2">
+              <div className="pt-1 flex justify-center">
                 <button
                   type="button"
                   onClick={handleAddMilestone}
-                  className="btn-secondary h-10 px-5 text-xs border-dashed"
+                  className="btn-secondary h-9 px-4 text-xs"
                 >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                   <span>Add another milestone</span>
                 </button>
               </div>

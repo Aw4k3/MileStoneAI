@@ -11,13 +11,12 @@ import {
   ExternalLink,
   Eye,
   Globe,
-  Layers,
   Lock,
   Plus,
   QrCode,
   Share2,
-  Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import Layout from '../components/common/Layout';
 import Spinner from '../components/common/Spinner';
@@ -135,25 +134,21 @@ export default function BlueprintStudioPage() {
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
           <div className="space-y-1 max-w-2xl">
-            <div className="inline-flex items-center gap-2 text-xs font-mono text-blue-400">
-              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Blueprint Studio</span>
-            </div>
             <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-[#eef0f5]">
-              Curriculum creator studio
+              Blueprint Studio
             </h1>
             <p className="text-xs sm:text-sm text-[#7a8296]">
-              Create once, share with everyone. Build custom courses manually or with AI, publish with a permanent link and branded QR code, and let every learner track progress their own way.
+              Create structured curriculums manually or with AI, publish with a permanent link and branded QR code, and let learners track progress independently.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
             <Link to="/studio/new?mode=ai" className="btn-secondary h-10 px-3.5 text-xs">
-              <Sparkles className="w-4 h-4 text-blue-400" aria-hidden="true" />
+              <Wand2 className="w-4 h-4 text-blue-400" strokeWidth={1.5} aria-hidden="true" />
               <span>AI-assisted draft</span>
             </Link>
             <Link to="/studio/new" className="btn-primary h-10 px-4 text-xs sm:text-sm">
-              <Plus className="w-4 h-4" aria-hidden="true" />
+              <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Create Blueprint</span>
             </Link>
           </div>
@@ -239,7 +234,7 @@ export default function BlueprintStudioPage() {
         ) : filteredBlueprints.length === 0 ? (
           <div className="p-10 rounded-2xl bg-[#11141c] border border-dashed border-white/[0.12] text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-[#1a1e28] border border-white/[0.08] text-blue-400 flex items-center justify-center mx-auto">
-              <Layers className="w-6 h-6" aria-hidden="true" />
+              <Wand2 className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
             </div>
             <div className="space-y-1 max-w-md mx-auto">
               <h2 className="text-base font-medium text-[#eef0f5]">
@@ -253,11 +248,11 @@ export default function BlueprintStudioPage() {
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               <Link to="/studio/new?mode=ai" className="btn-secondary h-9 px-4 text-xs">
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
+                <Wand2 className="w-3.5 h-3.5 text-blue-400" strokeWidth={1.5} aria-hidden="true" />
                 <span>Start with AI</span>
               </Link>
               <Link to="/studio/new" className="btn-primary h-9 px-4 text-xs">
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                 <span>Create Blueprint</span>
               </Link>
             </div>
@@ -271,42 +266,31 @@ export default function BlueprintStudioPage() {
               return (
                 <article
                   key={bp.id}
-                  className="p-5 rounded-2xl bg-[#11141c] border border-white/[0.1] flex flex-col justify-between gap-4 hover:border-white/[0.18] transition-colors"
+                  className="p-5 rounded-2xl bg-[#11141c] border border-white/[0.08] flex flex-col justify-between gap-4 hover:border-white/[0.16] transition-colors"
                 >
                   <div className="space-y-3">
-                    {/* Badges */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
-                            isPublished
-                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
-                              : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-                          }`}
-                        >
-                          {isPublished ? (
-                            <Globe className="w-3 h-3" aria-hidden="true" />
-                          ) : (
-                            <Lock className="w-3 h-3" aria-hidden="true" />
-                          )}
-                          {isPublished ? 'Published' : 'Draft'}
-                        </span>
-
-                        <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8]">
-                          {msCount} {msCount === 1 ? 'milestone' : 'milestones'}
-                        </span>
-
-                        <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8]">
-                          {bp.duration_label || `${bp.estimated_months || 2} mo`}
-                        </span>
-
-                        {bp.ai_generated && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/20 text-blue-300">
-                            <Sparkles className="w-3 h-3" aria-hidden="true" />
-                            AI-assisted
-                          </span>
+                    {/* Status & quiet metadata row */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
+                          isPublished
+                            ? 'bg-emerald-500/10 text-[#4cc38a] border-emerald-500/25'
+                            : 'bg-[#1a1e28] text-[#a3a9b8] border-white/[0.08]'
+                        }`}
+                      >
+                        {isPublished ? (
+                          <Globe className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                        ) : (
+                          <Lock className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
                         )}
-                      </div>
+                        {isPublished ? 'Published' : 'Draft'}
+                      </span>
+
+                      <span className="font-mono text-[11px] tnum text-[#7a8296]">
+                        {msCount} {msCount === 1 ? 'stage' : 'stages'} ·{' '}
+                        {bp.duration_label || `${bp.estimated_months || 2} mo`}
+                        {bp.ai_generated ? ' · AI draft' : ''}
+                      </span>
                     </div>
 
                     {/* Title & Overview */}

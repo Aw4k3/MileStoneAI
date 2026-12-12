@@ -1,8 +1,9 @@
 // src/components/studio/MilestoneEditorCard.jsx
-// Modular expandable milestone editor card with drag-and-drop + accessible reordering,
-// dynamic objectives/topics/activities/resources, and optional per-stage AI regeneration.
+// Refined milestone outliner card with recessed .input-field controls, tabular stage index,
+// drag-and-drop + keyboard reordering, dynamic lists, and single-stage AI rewriting.
 
 import React, { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
   ArrowUp,
@@ -13,8 +14,8 @@ import {
   GripVertical,
   Link2,
   Plus,
-  Sparkles,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import Spinner from '../common/Spinner';
@@ -46,13 +47,13 @@ function DynamicStringListField({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-mono text-[#a3a9b8]">{label}</span>
+        <span className="text-xs font-medium text-[#a3a9b8]">{label}</span>
         <button
           type="button"
           onClick={addItem}
-          className="text-[11px] font-mono text-blue-400 hover:text-blue-300 inline-flex items-center gap-1"
+          className="text-xs text-[#a3a9b8] hover:text-[#eef0f5] inline-flex items-center gap-1 transition-colors"
         >
-          <Plus className="w-3 h-3" aria-hidden="true" />
+          <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           <span>{addLabel}</span>
         </button>
       </div>
@@ -61,9 +62,10 @@ function DynamicStringListField({
         <button
           type="button"
           onClick={addItem}
-          className="w-full py-2 px-3 rounded-lg border border-dashed border-white/[0.1] text-xs text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.2] text-left transition-colors"
+          className="w-full h-9 px-3 rounded-lg border border-dashed border-white/[0.1] bg-[#07080d] text-xs text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.2] inline-flex items-center gap-1.5 transition-colors"
         >
-          + {addLabel}
+          <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+          <span>{addLabel}</span>
         </button>
       ) : (
         <div className="space-y-2">
@@ -74,15 +76,15 @@ function DynamicStringListField({
                 value={item}
                 onChange={(e) => updateAt(idx, e.target.value)}
                 placeholder={placeholder}
-                className="input-base text-xs py-2 flex-1"
+                className="input-field h-9 py-1.5 text-xs flex-1"
               />
               <button
                 type="button"
                 onClick={() => removeAt(idx)}
-                className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-rose-400 hover:border-rose-500/30 flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#07080d] text-[#7a8296] hover:text-[#e5484d] hover:border-rose-500/30 flex items-center justify-center shrink-0 transition-colors"
                 aria-label={`Remove item ${idx + 1}`}
               >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                <X className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
               </button>
             </div>
           ))}
@@ -115,10 +117,16 @@ export default function MilestoneEditorCard({
   const [topicDraft, setTopicDraft] = useState('');
   const [showAiPrompt, setShowAiPrompt] = useState(false);
   const [aiInstructions, setAiInstructions] = useState('');
+  const reduceMotion = useReducedMotion();
 
-  const stageLabel = `Stage ${String(index + 1).padStart(2, '0')}`;
+  const stageNum = String(index + 1).padStart(2, '0');
+  const stageLabel = `Stage ${stageNum}`;
   const topics = Array.isArray(milestone.key_topics) ? milestone.key_topics : [];
   const resources = Array.isArray(milestone.resources) ? milestone.resources : [];
+  const objectivesCount = Array.isArray(milestone.learning_objectives)
+    ? milestone.learning_objectives.filter((x) => String(x || '').trim()).length
+    : 0;
+  const resourcesCount = resources.filter((r) => r && (r.title || r.url)).length;
 
   const updateField = (field, value) => {
     onChange({ ...milestone, [field]: value });
@@ -174,405 +182,448 @@ export default function MilestoneEditorCard({
       onDragOver={(e) => onDragOver?.(e, index)}
       onDrop={(e) => onDrop?.(e, index)}
       onDragEnd={onDragEnd}
-      className={`rounded-2xl border bg-[#11141c] transition-all ${
+      className={`rounded-2xl border bg-[#11141c] transition-[border-color,background-color,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         isDragOver
-          ? 'border-blue-500 ring-2 ring-blue-500/30'
+          ? 'border-blue-500 ring-2 ring-blue-500/25'
           : isDragging
-          ? 'opacity-60 border-white/[0.2]'
-          : 'border-white/[0.1]'
+          ? 'opacity-60 border-white/[0.18]'
+          : 'border-white/[0.08] hover:border-white/[0.14]'
       }`}
     >
       {/* Card Header */}
-      <div className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      <div className="px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <span
-            className="p-1.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-[#7a8296] cursor-grab active:cursor-grabbing shrink-0"
+            className="p-1.5 rounded-md text-[#7a8296] hover:text-[#a3a9b8] cursor-grab active:cursor-grabbing shrink-0 transition-colors"
             title="Drag to reorder milestone"
             aria-label={`Drag handle for ${stageLabel}`}
           >
-            <GripVertical className="w-4 h-4" aria-hidden="true" />
+            <GripVertical className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </span>
 
           <button
             type="button"
             onClick={onToggleExpand}
             aria-expanded={isExpanded}
-            className="flex items-center gap-2 text-left min-w-0 flex-1 group"
+            className="flex items-center gap-3 text-left min-w-0 flex-1 group"
           >
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 shrink-0 tnum">
-              {stageLabel}
+            <span className="font-mono text-xs tnum text-blue-400 w-5 shrink-0">
+              {stageNum}
             </span>
-            <span className="text-sm sm:text-base font-medium text-[#eef0f5] truncate group-hover:text-blue-300 transition-colors">
-              {milestone.title?.trim() || 'Untitled milestone'}
-            </span>
-            <span className="text-[#7a8296] shrink-0">
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm sm:text-[15px] font-medium text-[#eef0f5] truncate group-hover:text-white transition-colors">
+                  {milestone.title?.trim() || 'Untitled milestone'}
+                </span>
+              </div>
+              {!isExpanded && (
+                <p className="text-xs font-mono tnum text-[#7a8296] truncate mt-0.5">
+                  {milestone.estimated_effort?.trim() || `Stage ${index + 1}`} · {objectivesCount}{' '}
+                  {objectivesCount === 1 ? 'objective' : 'objectives'} · {resourcesCount}{' '}
+                  {resourcesCount === 1 ? 'resource' : 'resources'}
+                </p>
+              )}
+            </div>
+
+            <span className="w-7 h-7 rounded-md bg-[#0b0d14] border border-white/[0.08] text-[#7a8296] group-hover:text-[#eef0f5] flex items-center justify-center shrink-0 transition-colors">
               {isExpanded ? (
-                <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                <ChevronDown className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               ) : (
-                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                <ChevronRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               )}
             </span>
           </button>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Row Action Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {typeof onRegenerateWithAi === 'function' && (
             <button
               type="button"
               disabled={isRegenerating}
               onClick={() => setShowAiPrompt((prev) => !prev)}
-              className="h-7 px-2 rounded-lg border border-white/[0.08] bg-[#0b0d14] hover:border-blue-500/35 text-[11px] font-mono text-blue-300 inline-flex items-center gap-1 disabled:opacity-50"
-              title="Regenerate this milestone with AI"
+              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 ${
+                showAiPrompt
+                  ? 'bg-[#1a1e28] border-blue-500/40 text-[#eef0f5]'
+                  : 'bg-[#0b0d14] border-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/[0.16]'
+              }`}
+              title="Rewrite this stage with AI"
             >
               {isRegenerating ? (
                 <Spinner size="sm" />
               ) : (
-                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                <Wand2 className="w-3.5 h-3.5 text-blue-400" strokeWidth={1.5} aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">AI rewrite</span>
+              <span className="hidden sm:inline">Rewrite</span>
             </button>
           )}
+
+          <div className="h-4 w-px bg-white/[0.08] mx-0.5 hidden sm:block" aria-hidden="true" />
 
           <button
             type="button"
             disabled={index === 0}
             onClick={() => onMoveUp?.(index)}
-            className="w-7 h-7 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#eef0f5] disabled:opacity-30 flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.16] disabled:opacity-30 flex items-center justify-center transition-colors"
             aria-label={`Move ${stageLabel} up`}
             title="Move up"
           >
-            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+            <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           </button>
 
           <button
             type="button"
             disabled={index >= totalCount - 1}
             onClick={() => onMoveDown?.(index)}
-            className="w-7 h-7 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#eef0f5] disabled:opacity-30 flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.16] disabled:opacity-30 flex items-center justify-center transition-colors"
             aria-label={`Move ${stageLabel} down`}
             title="Move down"
           >
-            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+            <ArrowDown className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={() => onDuplicate?.(index)}
-            className="w-7 h-7 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#eef0f5] flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.16] flex items-center justify-center transition-colors"
             aria-label={`Duplicate ${stageLabel}`}
             title="Duplicate milestone"
           >
-            <CopyPlus className="w-3.5 h-3.5" aria-hidden="true" />
+            <CopyPlus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={() => onDelete?.(index)}
             disabled={totalCount <= 1}
-            className="w-7 h-7 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-rose-400 hover:border-rose-500/30 disabled:opacity-30 flex items-center justify-center"
+            className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#0b0d14] text-[#7a8296] hover:text-[#e5484d] hover:border-rose-500/30 disabled:opacity-30 flex items-center justify-center transition-colors"
             aria-label={`Delete ${stageLabel}`}
             title={totalCount <= 1 ? 'At least one milestone is required' : 'Delete milestone'}
           >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
           </button>
         </div>
       </div>
 
       {/* Inline AI Rewrite Prompt Drawer */}
-      {showAiPrompt && (
-        <div className="mx-4 mb-3 p-3 rounded-xl bg-[#0b0d14] border border-blue-500/25 space-y-2.5">
-          <p className="text-[11px] font-mono text-blue-300">
-            Regenerate {stageLabel} with AI (links will be HTTP-verified)
-          </p>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={aiInstructions}
-              onChange={(e) => setAiInstructions(e.target.value)}
-              placeholder="Optional refinement (e.g., focus more on async patterns & include hands-on testing lab)"
-              className="input-base text-xs py-2 flex-1"
-            />
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={triggerRegenerate}
-                disabled={isRegenerating}
-                className="btn-primary h-8 px-3 text-xs shrink-0"
-              >
-                {isRegenerating ? 'Generating…' : 'Apply AI draft'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAiPrompt(false)}
-                className="btn-secondary h-8 px-2.5 text-xs"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Expanded Milestone Form */}
-      {isExpanded && (
-        <div className="px-4 pb-5 pt-3 border-t border-white/[0.08] space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2 space-y-1.5">
-              <label className="block text-xs font-mono text-[#a3a9b8]">
-                Milestone title *
-              </label>
+      <AnimatePresence initial={false}>
+        {showAiPrompt && (
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="mx-4 sm:mx-5 mb-4 p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.1] space-y-2.5"
+          >
+            <p className="text-xs text-[#a3a9b8]">
+              Refine stage {stageNum} with AI (recommended external URLs are verified via HTTP)
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
-                value={milestone.title}
-                onChange={(e) => updateField('title', e.target.value)}
-                placeholder="e.g., Foundations of Distributed Consensus"
-                className="input-base text-sm"
+                value={aiInstructions}
+                onChange={(e) => setAiInstructions(e.target.value)}
+                placeholder="Optional guidance, e.g. emphasize async testing labs"
+                className="input-field h-9 py-1.5 text-xs flex-1"
               />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={triggerRegenerate}
+                  disabled={isRegenerating}
+                  className="btn-primary h-9 px-3.5 text-xs shrink-0"
+                >
+                  {isRegenerating ? 'Generating…' : 'Apply AI draft'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAiPrompt(false)}
+                  className="btn-secondary h-9 px-3 text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Expanded Milestone Form */}
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="px-4 sm:px-5 pb-6 pt-5 border-t border-white/[0.08] space-y-5"
+          >
+            {/* Stage Identity */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="block text-xs font-medium text-[#a3a9b8]">
+                  Milestone title
+                </label>
+                <input
+                  type="text"
+                  value={milestone.title}
+                  onChange={(e) => updateField('title', e.target.value)}
+                  placeholder="Foundations of Distributed Consensus"
+                  className="input-field h-10 text-sm"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#a3a9b8]">
+                  Estimated effort
+                </label>
+                <input
+                  type="text"
+                  value={milestone.estimated_effort || ''}
+                  onChange={(e) => updateField('estimated_effort', e.target.value)}
+                  placeholder="Week 2 · 6 hrs"
+                  className="input-field h-10 text-sm"
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-mono text-[#a3a9b8]">
-                Estimated duration / effort
+              <label className="block text-xs font-medium text-[#a3a9b8]">
+                Stage description
               </label>
-              <input
-                type="text"
-                value={milestone.estimated_effort || ''}
-                onChange={(e) => updateField('estimated_effort', e.target.value)}
-                placeholder="e.g., Week 2 · 6 hours"
-                className="input-base text-sm"
+              <textarea
+                rows={3}
+                value={milestone.description}
+                onChange={(e) => updateField('description', e.target.value)}
+                placeholder="Explain what learners study in this stage and why it belongs here"
+                className="input-field text-sm resize-y"
               />
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-mono text-[#a3a9b8]">
-              Milestone description *
-            </label>
-            <textarea
-              rows={3}
-              value={milestone.description}
-              onChange={(e) => updateField('description', e.target.value)}
-              placeholder="Explain what learners study in this stage and why it matters."
-              className="input-base text-xs sm:text-sm resize-y"
-            />
-          </div>
+            {/* Learning Objectives & Key Topics */}
+            <div className="pt-4 border-t border-white/[0.06] grid grid-cols-1 md:grid-cols-2 gap-5">
+              <DynamicStringListField
+                label="Learning objectives"
+                placeholder="Implement Raft leader election from scratch"
+                values={milestone.learning_objectives}
+                onChange={(next) => updateField('learning_objectives', next)}
+                addLabel="Add objective"
+              />
 
-          {/* Learning Objectives & Key Topics */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <DynamicStringListField
-              label="Learning objectives"
-              placeholder="e.g., Implement Raft leader election from scratch"
-              values={milestone.learning_objectives}
-              onChange={(next) => updateField('learning_objectives', next)}
-              addLabel="Add objective"
-            />
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-[#a3a9b8]">Key topics</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={topicDraft}
+                    onChange={(e) => setTopicDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddTopic();
+                      }
+                    }}
+                    placeholder="Comma-separated topics, press Enter"
+                    className="input-field h-9 py-1.5 text-xs flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddTopic}
+                    className="btn-secondary h-9 px-3 text-xs shrink-0"
+                  >
+                    Add
+                  </button>
+                </div>
+                {topics.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {topics.map((topic) => (
+                      <span
+                        key={topic}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0b0d14] border border-white/[0.08] text-xs text-[#eef0f5]"
+                      >
+                        <span>{topic}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTopic(topic)}
+                          className="text-[#7a8296] hover:text-[#e5484d] transition-colors"
+                          aria-label={`Remove topic ${topic}`}
+                        >
+                          <X className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
 
-            <div className="space-y-2">
-              <span className="block text-xs font-mono text-[#a3a9b8]">Key topics</span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={topicDraft}
-                  onChange={(e) => setTopicDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddTopic();
-                    }
-                  }}
-                  placeholder="Type topic & press Enter (comma-separated)"
-                  className="input-base text-xs py-2 flex-1"
-                />
+            {/* Study Notes & Materials */}
+            <div className="pt-4 border-t border-white/[0.06] space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-[#a3a9b8]">
+                  Study materials &amp; notes
+                </label>
+                <span className="text-[11px] font-mono text-[#7a8296]">Markdown supported</span>
+              </div>
+              <textarea
+                rows={3}
+                value={milestone.study_notes || ''}
+                onChange={(e) => updateField('study_notes', e.target.value)}
+                placeholder="Write guided reading notes, code snippets, or architecture pitfalls"
+                className="input-field text-sm font-sans resize-y"
+              />
+            </div>
+
+            {/* External Resources & Links */}
+            <div className="pt-4 border-t border-white/[0.06] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#a3a9b8] inline-flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-[#7a8296]" strokeWidth={1.5} aria-hidden="true" />
+                  <span>External resource links</span>
+                </span>
                 <button
                   type="button"
-                  onClick={handleAddTopic}
-                  className="btn-secondary h-8 px-3 text-xs shrink-0"
+                  onClick={addResource}
+                  className="text-xs text-[#a3a9b8] hover:text-[#eef0f5] inline-flex items-center gap-1 transition-colors"
                 >
-                  Add
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Add link</span>
                 </button>
               </div>
-              {topics.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {topics.map((topic) => (
-                    <span
-                      key={topic}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0b0d14] border border-white/[0.1] text-xs text-[#eef0f5]"
-                    >
-                      <span>{topic}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveTopic(topic)}
-                        className="text-[#7a8296] hover:text-rose-400"
-                        aria-label={`Remove topic ${topic}`}
+
+              {resources.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={addResource}
+                  className="w-full h-9 px-3 rounded-lg border border-dashed border-white/[0.1] bg-[#07080d] text-xs text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.2] inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Add documentation, video, tutorial, article, or online course</span>
+                </button>
+              ) : (
+                <div className="space-y-2.5">
+                  {resources.map((res, rIdx) => {
+                    const trimmedUrl = String(res.url || '').trim();
+                    const hasUrlWarning =
+                      trimmedUrl.length > 0 && !/^https?:\/\//i.test(trimmedUrl);
+                    return (
+                      <div
+                        key={rIdx}
+                        className="p-3 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2"
                       >
-                        <X className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    </span>
-                  ))}
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <div className="sm:col-span-3">
+                            <select
+                              value={res.type || 'article'}
+                              onChange={(e) => updateResource(rIdx, { type: e.target.value })}
+                              className="input-field h-9 py-1.5 text-xs"
+                              aria-label="Resource type"
+                            >
+                              {STUDIO_RESOURCE_TYPES.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-4">
+                            <input
+                              type="text"
+                              value={res.title || ''}
+                              onChange={(e) => updateResource(rIdx, { title: e.target.value })}
+                              placeholder="Resource title"
+                              className="input-field h-9 py-1.5 text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-5 flex items-center gap-1.5">
+                            <input
+                              type="url"
+                              value={res.url || ''}
+                              onChange={(e) =>
+                                updateResource(rIdx, { url: e.target.value, verified: false })
+                              }
+                              placeholder="https://..."
+                              className="input-field h-9 py-1.5 text-xs flex-1"
+                            />
+                            {trimmedUrl && !hasUrlWarning && (
+                              <a
+                                href={sanitizeExternalUrl(trimmedUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#1a1e28] text-[#7a8296] hover:text-blue-400 flex items-center justify-center shrink-0 transition-colors"
+                                title="Open link in new tab"
+                                aria-label="Open resource link"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeResource(rIdx)}
+                              className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#1a1e28] text-[#7a8296] hover:text-[#e5484d] flex items-center justify-center shrink-0 transition-colors"
+                              aria-label={`Remove resource ${rIdx + 1}`}
+                            >
+                              <X className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <input
+                            type="text"
+                            value={res.description || ''}
+                            onChange={(e) =>
+                              updateResource(rIdx, { description: e.target.value })
+                            }
+                            placeholder="Short description of what this covers (optional)"
+                            className="input-field h-8 py-1 text-xs flex-1 min-w-[200px]"
+                          />
+                          {res.verified && (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#7a8296] shrink-0">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#4cc38a]" aria-hidden="true" />
+                              Verified URL
+                            </span>
+                          )}
+                          {hasUrlWarning && (
+                            <span className="text-[11px] font-mono text-[#f5a623] shrink-0">
+                              Include full https:// URL
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
-          </div>
 
-          {/* Study Notes & Materials */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-mono text-[#a3a9b8]">
-              Study materials &amp; notes (Markdown supported)
-            </label>
-            <textarea
-              rows={3}
-              value={milestone.study_notes || ''}
-              onChange={(e) => updateField('study_notes', e.target.value)}
-              placeholder="Write guided reading notes, architectural tips, code snippets, or key takeaways..."
-              className="input-base text-xs sm:text-sm font-sans resize-y"
-            />
-          </div>
+            {/* Recommended Activities & Additional Instructions */}
+            <div className="pt-4 border-t border-white/[0.06] space-y-5">
+              <DynamicStringListField
+                label="Recommended activities & practical exercises"
+                placeholder="Build a working CLI prototype and write integration tests"
+                values={milestone.activities}
+                onChange={(next) => updateField('activities', next)}
+                addLabel="Add exercise"
+              />
 
-          {/* External Resources & Links */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-mono text-[#a3a9b8] flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
-                External resource links
-              </span>
-              <button
-                type="button"
-                onClick={addResource}
-                className="text-[11px] font-mono text-blue-400 hover:text-blue-300 inline-flex items-center gap-1"
-              >
-                <Plus className="w-3 h-3" aria-hidden="true" />
-                <span>Add resource link</span>
-              </button>
-            </div>
-
-            {resources.length === 0 ? (
-              <button
-                type="button"
-                onClick={addResource}
-                className="w-full py-2.5 px-3 rounded-lg border border-dashed border-white/[0.1] text-xs text-[#7a8296] hover:text-[#eef0f5] hover:border-white/[0.2] text-left transition-colors"
-              >
-                + Add documentation, video, tutorial, article, or online course link
-              </button>
-            ) : (
-              <div className="space-y-2.5">
-                {resources.map((res, rIdx) => {
-                  const trimmedUrl = String(res.url || '').trim();
-                  const hasUrlWarning =
-                    trimmedUrl.length > 0 && !/^https?:\/\//i.test(trimmedUrl);
-                  return (
-                    <div
-                      key={rIdx}
-                      className="p-3 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                        <div className="sm:col-span-3">
-                          <select
-                            value={res.type || 'article'}
-                            onChange={(e) => updateResource(rIdx, { type: e.target.value })}
-                            className="input-base text-xs py-2"
-                            aria-label="Resource type"
-                          >
-                            {STUDIO_RESOURCE_TYPES.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="sm:col-span-4">
-                          <input
-                            type="text"
-                            value={res.title || ''}
-                            onChange={(e) => updateResource(rIdx, { title: e.target.value })}
-                            placeholder="Resource title"
-                            className="input-base text-xs py-2"
-                          />
-                        </div>
-                        <div className="sm:col-span-5 flex items-center gap-1.5">
-                          <input
-                            type="url"
-                            value={res.url || ''}
-                            onChange={(e) =>
-                              updateResource(rIdx, { url: e.target.value, verified: false })
-                            }
-                            placeholder="https://..."
-                            className="input-base text-xs py-2 flex-1"
-                          />
-                          {trimmedUrl && !hasUrlWarning && (
-                            <a
-                              href={sanitizeExternalUrl(trimmedUrl)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#1a1e28] text-[#7a8296] hover:text-blue-400 flex items-center justify-center shrink-0"
-                              title="Test link in new tab"
-                              aria-label="Open resource link"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => removeResource(rIdx)}
-                            className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#1a1e28] text-[#7a8296] hover:text-rose-400 flex items-center justify-center shrink-0"
-                            aria-label={`Remove resource ${rIdx + 1}`}
-                          >
-                            <X className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <input
-                          type="text"
-                          value={res.description || ''}
-                          onChange={(e) =>
-                            updateResource(rIdx, { description: e.target.value })
-                          }
-                          placeholder="Short description of what this link covers (optional)"
-                          className="input-base text-xs py-1.5 flex-1 min-w-[200px]"
-                        />
-                        {res.verified && (
-                          <span className="text-[10px] font-mono text-emerald-400 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
-                            HTTP verified
-                          </span>
-                        )}
-                        {hasUrlWarning && (
-                          <span className="text-[10px] font-mono text-amber-400">
-                            Enter full https:// URL
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#a3a9b8]">
+                  Additional instructions
+                </label>
+                <textarea
+                  rows={2}
+                  value={milestone.additional_instructions || ''}
+                  onChange={(e) => updateField('additional_instructions', e.target.value)}
+                  placeholder="Optional prerequisites, verification criteria, or study guidance"
+                  className="input-field text-sm resize-y"
+                />
               </div>
-            )}
-          </div>
-
-          {/* Recommended Activities & Exercises */}
-          <DynamicStringListField
-            label="Recommended activities & practical exercises"
-            placeholder="e.g., Build a working CLI prototype and write integration tests"
-            values={milestone.activities}
-            onChange={(next) => updateField('activities', next)}
-            addLabel="Add exercise"
-          />
-
-          {/* Additional Instructions */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-mono text-[#a3a9b8]">
-              Additional instructions
-            </label>
-            <textarea
-              rows={2}
-              value={milestone.additional_instructions || ''}
-              onChange={(e) => updateField('additional_instructions', e.target.value)}
-              placeholder="Optional prerequisites, completion checklist criteria, or common pitfalls to watch for..."
-              className="input-base text-xs sm:text-sm resize-y"
-            />
-          </div>
-        </div>
-      )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

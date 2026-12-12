@@ -170,7 +170,7 @@ export default function BrandedQrModal({ isOpen, onClose, blueprint }) {
               readOnly
               value={publicUrl}
               onFocus={(e) => e.target.select()}
-              className="input-base text-xs font-mono flex-1 min-w-0 select-all"
+              className="input-field h-10 text-xs font-mono flex-1 min-w-0 select-all"
             />
             <button
               type="button"

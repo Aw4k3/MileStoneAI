@@ -739,7 +739,7 @@ export default function PublicBlueprintPage() {
                   max={60}
                   value={hoursPerWeek}
                   onChange={(e) => setHoursPerWeek(e.target.value)}
-                  className="input-base text-xs py-2 font-mono tnum"
+                  className="input-field h-9 py-1.5 text-xs font-mono tnum"
                 />
               </div>
 
@@ -751,8 +751,8 @@ export default function PublicBlueprintPage() {
                   type="text"
                   value={learnerGoal}
                   onChange={(e) => setLearnerGoal(e.target.value)}
-                  placeholder="e.g., Prepare for interviews"
-                  className="input-base text-xs py-2"
+                  placeholder="Prepare for interviews"
+                  className="input-field h-9 py-1.5 text-xs"
                 />
               </div>
             </div>
@@ -765,8 +765,8 @@ export default function PublicBlueprintPage() {
                 rows={2}
                 value={strugglingTopics}
                 onChange={(e) => setStrugglingTopics(e.target.value)}
-                placeholder="e.g., Async concurrency, PostgreSQL indexing, or deploying containers"
-                className="input-base text-xs"
+                placeholder="Async concurrency, PostgreSQL indexing, or deploying containers"
+                className="input-field text-xs"
               />
             </div>
 
@@ -915,7 +915,7 @@ export default function PublicBlueprintPage() {
                 <select
                   value={activeMentorMilestone?.id || ''}
                   onChange={(e) => setMentorMilestoneId(e.target.value)}
-                  className="input-base text-xs py-1.5 flex-1 min-w-0"
+                  className="input-field h-9 py-1.5 text-xs flex-1 min-w-0"
                   aria-label="Select milestone focus for AI Mentor"
                 >
                   {mergedMilestones.map((m, idx) => (
@@ -1018,7 +1018,7 @@ export default function PublicBlueprintPage() {
                   }
                 }}
                 placeholder="Ask AI Mentor about this stage…"
-                className="input-base text-xs py-2 flex-1 resize-none"
+                className="input-field text-xs py-2 flex-1 resize-none"
               />
               {isTyping ? (
                 <button
