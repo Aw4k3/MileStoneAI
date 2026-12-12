@@ -31,7 +31,13 @@ export default function Layout({ children }) {
   const navLinks = [
     { label: 'Overview', mobileLabel: 'Home', path: '/dashboard', icon: LayoutDashboard },
     { label: 'New blueprint', mobileLabel: 'New', path: user ? '/wizard' : '/auth', icon: PlusCircle },
-    { label: 'Studio', mobileLabel: 'Studio', path: '/studio', icon: Layers },
+    {
+      label: 'Studio',
+      wideLabel: 'Blueprint Studio',
+      mobileLabel: 'Studio',
+      path: '/studio',
+      icon: Layers,
+    },
     { label: 'Knowledge', mobileLabel: 'KB', path: user ? '/knowledge' : '/auth', icon: BookOpen },
     { label: 'Analytics', mobileLabel: 'Tokens', path: user ? '/analytics' : '/auth', icon: BarChart3 },
     { label: 'Docs', mobileLabel: 'Docs', path: '/docs', icon: FileCode2 },
@@ -81,7 +87,14 @@ export default function Layout({ children }) {
                     strokeWidth={1.5}
                     aria-hidden="true"
                   />
-                  <span>{link.label}</span>
+                  {link.wideLabel ? (
+                    <>
+                      <span className="hidden xl:inline">{link.wideLabel}</span>
+                      <span className="xl:hidden">{link.label}</span>
+                    </>
+                  ) : (
+                    <span>{link.label}</span>
+                  )}
                 </Link>
               );
             })}
