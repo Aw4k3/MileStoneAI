@@ -351,9 +351,25 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Google OAuth Login
-  const loginWithGoogle = useCallback(async () => {
+  const loginWithGoogle = useCallback(async (redirectPath) => {
     setLoading(true);
     try {
+      if (
+        typeof redirectPath === 'string' &&
+        redirectPath.startsWith('/') &&
+        !redirectPath.startsWith('//') &&
+        redirectPath !== '/dashboard'
+      ) {
+        try {
+          sessionStorage.setItem(
+            'milestone_post_auth_redirect',
+            JSON.stringify({ path: redirectPath, ts: Date.now() })
+          );
+        } catch {
+          // non-fatal
+        }
+      }
+
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {

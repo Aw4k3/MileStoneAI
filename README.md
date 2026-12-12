@@ -62,6 +62,11 @@
 - **Web Interface Guidelines & Impeccable Craft**: Adheres to modern ergonomic web guidelines, smooth micro-interactions, accessible contrast ratios, and responsive layouts across mobile, tablet, and desktop.
 - **PWA Support**: Full offline caching and installable home screen experience.
 
+### 9. Blueprint Studio (`/studio` & Public `/blueprint/:slug`)
+- **Manual & AI-Assisted Curriculum Creation:** Build structured courses manually or via `studio-ai` (`generate_blueprint`, `regenerate_milestone`) with dynamic drag-and-drop unlimited milestones, learning objectives, topics, Markdown study notes, practical activities, and live HTTP-verified resource links (unverified/broken AI URLs are automatically stripped).
+- **Exact Preview & Branded QR Sharing:** Preview the learner-facing layout cleanly, publish/unpublish with permanent stable URLs (`/blueprint/:slug`), and generate scannable Error Correction Level `H` (`1024px`) PNG QR codes featuring the official Milestone AI emblem in the center (`qrcode`, scan-verified via `jsqr`).
+- **Zero-Login Public Curriculum + Isolated Learner Workspace:** Any visitor can explore published curriculums without logging in, while **Progress Tracking**, **AI Mentor**, and **AI Rebalancing** prompt authentication and create an independent personal enrollment copy (`roadmaps.source_blueprint_id`) that never alters the creator's master blueprint or other learners' progress.
+
 ---
 
 ## 🛠️ Architecture & Tech Stack
@@ -105,7 +110,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md), [TECHNICAL_DECISIONS.md](TECHNICAL_DECIS
 | [Token Optimization Guide](docs/TOKEN_OPTIMIZATION.md) | `AdaptiveTokenManager`, rolling `conversation_memory`, prefix templates & routing modes |
 | [Observability & Benchmarks](docs/OBSERVABILITY_BENCHMARKS.md) | LLM/Retrieval/Agent metrics, IR `Recall@3`/`MRR`/`nDCG@3` methodology & results |
 | [Security & Reliability](docs/SECURITY_RELIABILITY.md) | RLS `WITH CHECK` policies, `anon` grant revocation, streaming `413` caps & injection fencing |
-| [API, Env & Deployment](docs/API_AND_DEPLOYMENT.md) | All 9 Edge Functions, 11 SQL migrations, environment variables & production deploy checklist |
+| [API, Env & Deployment](docs/API_AND_DEPLOYMENT.md) | All 10 Edge Functions, 12 SQL migrations, environment variables & production deploy checklist |
 
 ### Quick MCP Client Connection (`stdio`)
 Add Milestone AI to Claude Desktop, Cursor, or any MCP-compatible client:
@@ -154,7 +159,7 @@ VITE_VAPID_PUBLIC_KEY=your-vapid-public-key
 
 ### 4. Database Setup
 1. In your [Supabase Dashboard](https://supabase.com), open the **SQL Editor**.
-2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261211050000_security_hardening.sql`) to initialize all tables under strict Row Level Security (RLS), `pgvector` + Postgres GraphRAG RPCs, isolated external MCP secrets, evaluation history, and least-privilege `authenticated` grants (`anon` revoked).
+2. Run the migrations in `supabase/migrations/` in chronological order (`20261120000000_init_schema.sql` through `20261212000000_blueprint_studio.sql`) to initialize all tables under strict Row Level Security (RLS), `pgvector` + Postgres GraphRAG RPCs, isolated external MCP secrets, evaluation history, least-privilege `authenticated` grants (`anon` revoked), and Blueprint Studio (`studio_blueprints`, `studio_milestones`, `get_public_blueprint`).
 
 ### 5. Supabase Edge Functions (Optional for local dev, recommended for production)
 Deploy the Deno edge functions to your Supabase project:
@@ -167,6 +172,7 @@ npx supabase functions deploy token-analytics
 npx supabase functions deploy knowledge-base
 npx supabase functions deploy mcp-server
 npx supabase functions deploy mcp-client
+npx supabase functions deploy studio-ai
 npx supabase secrets set GEMINI_API_KEY=your-gemini-api-key
 ```
 

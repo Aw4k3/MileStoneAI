@@ -11,8 +11,10 @@ import DotGridWaveBackground from '../components/common/DotGridWaveBackground';
 export default function AuthPage() {
   const { theme, toggleTheme } = useTheme();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const initialModeParam = searchParams.get('mode') || searchParams.get('view') || location.state?.mode;
   const [mode, setMode] = useState(() =>
-    searchParams.get('view') === 'forgot' ? 'forgot' : searchParams.get('view') === 'signup' ? 'signup' : 'signin'
+    initialModeParam === 'forgot' ? 'forgot' : initialModeParam === 'signup' ? 'signup' : 'signin'
   );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -35,8 +37,7 @@ export default function AuthPage() {
     isRecoverySession,
   } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const rawFrom = location.state?.from;
+  const rawFrom = searchParams.get('redirect') || location.state?.from;
   const redirectTarget =
     typeof rawFrom === 'string' && rawFrom.startsWith('/') && !rawFrom.startsWith('//')
       ? rawFrom
@@ -178,7 +179,7 @@ export default function AuthPage() {
     try {
       setIsGoogleLoading(true);
       setFormError('');
-      await loginWithGoogle();
+      await loginWithGoogle(redirectTarget);
     } catch (err) {
       setIsGoogleLoading(false);
       setFormError(err.message || 'Google sign-in could not be completed.');

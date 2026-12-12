@@ -359,3 +359,133 @@ Use \`derivedStateOf\` when your state changes *more frequently* than you need y
     created_at: '2026-11-18T14:16:15Z',
   },
 ];
+
+export const SHOWCASE_STUDIO_BLUEPRINTS = [
+  {
+    blueprint: {
+      id: 'sample_studio_rust_systems',
+      creator_id: 'sample_creator',
+      creator_name: 'Milestone AI Curriculum Team',
+      public_slug: 'sample-rust-systems',
+      title: 'Applied Rust & Async Systems Engineering',
+      description:
+        'Master memory-safe systems programming in Rust from ownership and borrowing fundamentals to high-throughput Tokio async services, graceful shutdowns, and production observability.',
+      duration_label: '6 weeks',
+      estimated_months: 2,
+      difficulty: 'intermediate',
+      pacing: 'weekly',
+      key_outcomes: [
+        'Reason confidently about ownership, borrowing, and explicit lifetimes without unnecessary cloning',
+        'Build fault-tolerant concurrent services with Tokio channels, backpressure, and structured cancellation',
+        'Instrument async microservices with structured telemetry and deterministic integration tests',
+      ],
+      status: 'published',
+      is_public: true,
+      ai_generated: false,
+    },
+    milestones: [
+      {
+        id: 'sample_ms_rust_1',
+        blueprint_id: 'sample_studio_rust_systems',
+        order_index: 0,
+        title: 'Ownership, Borrowing & Zero-Cost Abstractions',
+        description:
+          'Understand Rust memory layout, move semantics, immutable vs mutable borrows, and explicit slice signatures.',
+        estimated_effort: 'Week 1 · 5 hrs',
+        learning_objectives: [
+          'Distinguish stack-allocated Copy types from heap-allocated moved values',
+          'Design zero-copy parsers using string and byte slices',
+        ],
+        key_topics: ['Ownership', 'Borrow Checker', 'Lifetimes', 'Slices'],
+        study_notes:
+          'Start by tracing stack frames vs heap buffers manually before reaching for `Arc` or `.clone()`. Clean slice APIs (`&str`, `&[u8]`) compose cleanly across crates.',
+        resources: [
+          {
+            id: 'sample_res_1',
+            title: 'The Rust Programming Language — Understanding Ownership',
+            url: 'https://doc.rust-lang.org/book/ch04-00-understanding-ownership.html',
+            type: 'book',
+            description: 'Official Rust Book guide to move semantics and borrowing rules.',
+            verified: true,
+          },
+          {
+            id: 'sample_res_2',
+            title: 'Rust by Example — Scoping Rules',
+            url: 'https://doc.rust-lang.org/rust-by-example/scope.html',
+            type: 'tutorial',
+            description: 'Interactive runnable examples covering RAII, borrowing, and lifetimes.',
+            verified: true,
+          },
+        ],
+        activities: [
+          'Implement an in-memory log tokenizer using only `&str` slices with zero heap allocations',
+          'Run `cargo clippy -- -D warnings` and eliminate all redundant clones cleanly',
+        ],
+        additional_instructions:
+          'Focus on compiler diagnostic messages—the borrow checker explains exact conflict spans.',
+      },
+      {
+        id: 'sample_ms_rust_2',
+        blueprint_id: 'sample_studio_rust_systems',
+        order_index: 1,
+        title: 'Error Handling, Traits & Idiomatic Library Design',
+        description:
+          'Model domain failures with algebraic enums, `Result`, custom traits, and ergonomic combinators.',
+        estimated_effort: 'Week 2 · 6 hrs',
+        learning_objectives: [
+          'Separate recoverable library errors from binary application context',
+          'Compose shared behavior with trait bounds instead of rigid inheritance hierarchies',
+        ],
+        key_topics: ['Result & Option', 'Traits', 'Generics', 'Error Enums'],
+        study_notes:
+          'Prefer explicit domain error variants over boxed trait objects in reusable modules so callers can match exhaustively.',
+        resources: [
+          {
+            id: 'sample_res_3',
+            title: 'The Rust Book — Generic Types, Traits, and Lifetimes',
+            url: 'https://doc.rust-lang.org/book/ch10-00-generics.html',
+            type: 'book',
+            description: 'Core trait bounds and shared behavior abstractions in Rust.',
+            verified: true,
+          },
+        ],
+        activities: [
+          'Write a typed configuration loader returning structured `ConfigError` variants',
+        ],
+        additional_instructions:
+          'Add unit tests covering both happy-path parsing and malformed config rejection.',
+      },
+      {
+        id: 'sample_ms_rust_3',
+        blueprint_id: 'sample_studio_rust_systems',
+        order_index: 2,
+        title: 'Tokio Async Concurrency & Graceful Shutdown',
+        description:
+          'Build resilient concurrent workers with bounded channels, `tokio::select!`, cancellation tokens, and backpressure.',
+        estimated_effort: 'Weeks 3–4 · 8 hrs',
+        learning_objectives: [
+          'Coordinate concurrent producers and consumers with bounded `mpsc` queues',
+          'Implement clean SIGINT/SIGTERM drain logic without dropping in-flight jobs',
+        ],
+        key_topics: ['Tokio', 'Async/Await', 'Bounded Channels', 'Backpressure'],
+        study_notes:
+          'Never hold `std::sync::Mutex` guards across `.await` points; communicate across tasks via bounded message channels.',
+        resources: [
+          {
+            id: 'sample_res_4',
+            title: 'Tokio Official Tutorial — Spawning & Channels',
+            url: 'https://tokio.rs/tokio/tutorial',
+            type: 'docs',
+            description: 'Step-by-step official documentation building an async Redis client & server.',
+            verified: true,
+          },
+        ],
+        activities: [
+          'Build a multi-worker health probe scheduler supporting per-request timeouts and Ctrl+C graceful drain',
+        ],
+        additional_instructions:
+          'Verify zero leaked tasks remain running after cancellation in an integration test.',
+      },
+    ],
+  },
+];

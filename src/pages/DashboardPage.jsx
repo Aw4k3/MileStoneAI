@@ -9,6 +9,7 @@ import {
   Award,
   Clock,
   Compass,
+  Layers,
   Trash2,
   Flag,
   Flame,
@@ -45,6 +46,27 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!authLoading && !user) {
       navigate('/auth', { replace: true });
+      return;
+    }
+    if (!authLoading && user) {
+      try {
+        const rawRedirect = sessionStorage.getItem('milestone_post_auth_redirect');
+        if (rawRedirect) {
+          sessionStorage.removeItem('milestone_post_auth_redirect');
+          const parsed = JSON.parse(rawRedirect);
+          if (
+            parsed &&
+            typeof parsed.path === 'string' &&
+            parsed.path.startsWith('/') &&
+            !parsed.path.startsWith('//') &&
+            Date.now() - Number(parsed.ts || 0) < 10 * 60 * 1000
+          ) {
+            navigate(parsed.path, { replace: true });
+          }
+        }
+      } catch {
+        // non-fatal
+      }
     }
   }, [user, authLoading, navigate]);
 
@@ -144,10 +166,16 @@ export default function DashboardPage() {
                 : `${displayName} · ${activeBlueprintsCount} active blueprints synced`}
             </p>
           </div>
-          <Link to="/wizard" className="btn-primary self-start sm:self-auto text-xs h-9 px-4">
-            <PlusCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-            New blueprint
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+            <Link to="/studio" className="btn-secondary text-xs h-9 px-3.5">
+              <Layers className="w-4 h-4 text-blue-400" strokeWidth={1.5} aria-hidden="true" />
+              Blueprint Studio
+            </Link>
+            <Link to="/wizard" className="btn-primary text-xs h-9 px-4">
+              <PlusCircle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              New blueprint
+            </Link>
+          </div>
         </div>
 
         {/* Stat Ledger Row */}

@@ -121,10 +121,22 @@ Updated: **Phase 9 Complete (Documentation & GitHub Polish)** (`100% Free & Open
 - **GitHub Repository Readiness:** Added [LICENSE](LICENSE) (MIT), [CONTRIBUTING.md](CONTRIBUTING.md), [`.github/ISSUE_TEMPLATE/bug_report.yml`](.github/ISSUE_TEMPLATE/bug_report.yml), [`.github/ISSUE_TEMPLATE/feature_request.yml`](.github/ISSUE_TEMPLATE/feature_request.yml), and [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), and synchronized [README.md](README.md) (documentation index + `mcp/stdio.mjs` quickstart), [PRODUCT.md](PRODUCT.md), and [`DocsPage.jsx`](src/pages/DocsPage.jsx).
 - **Scope Note:** Surface A (CloudCamp Bangladesh external presentation materials) skipped per explicit user direction; engineering documentation (Surface B) and GitHub repository materials (Surface C) are fully synchronized.
 
+### Blueprint Studio Release (Curriculum Creator, Branded QR Sharing & Public Learner Workspaces)
+- **Database Schema & Privacy Boundary (`supabase/migrations/20261212000000_blueprint_studio.sql`):**
+  - Created `public.studio_blueprints` (creator RLS) & `public.studio_milestones` (stable UUIDs, JSONB objectives/topics/resources/activities), plus `roadmaps.source_blueprint_id` / `milestones.source_studio_milestone_id` enrollment mapping and account wipe cleanup in `useSettings.js`.
+  - Added `SECURITY DEFINER` RPC `public.get_public_blueprint(p_slug TEXT)` returning published curriculums cleanly to unauthenticated visitors without exposing creator email/UUID or granting direct `SELECT` on studio tables to `anon`.
+- **AI Generation, Single-Stage Rewrite & Live Link Probe (`supabase/functions/_shared/services/studioWorkflows.ts`, `supabase/functions/studio-ai/index.ts`, `src/lib/studioApi.js`):**
+  - Added `generateStudioBlueprintWorkflow`, `regenerateStudioMilestoneWorkflow`, and `rebalanceLearnerBlueprintWorkflow` alongside SSRF-guarded HTTP link verification (`verifyAndFilterStudioResources`), stripping broken (`404`), placeholder, or non-public URLs before presenting recommendations.
+- **Branded QR Code Engine (`src/lib/brandedQr.js`, `BrandedQrModal.jsx`):**
+  - Generates `1024x1024` Error Correction Level `H` QR PNGs encoding exact `/blueprint/:slug` links with Milestone AI's official emblem (`public/icons/pwa-512x512.png`) centered inside a protective white halo (`logoBoxFraction: 0.21`), scan-verified programmatically via `jsqr` in automated tests.
+- **Creator Studio, Editor, Exact Preview & Public View (`BlueprintStudioPage.jsx`, `BlueprintEditorPage.jsx`, `MilestoneEditorCard.jsx`, `BlueprintCurriculumView.jsx`, `PublicBlueprintPage.jsx`, `useBlueprintStudio.js`, `usePublicBlueprint.js`):**
+  - Added Creator Dashboard (`/studio`), Manual + AI-Assisted Editor (`/studio/new`, `/studio/:id`) with drag-and-drop & accessible milestone reordering, Exact Learner Preview (`?view=preview`), Publish/Unpublish lifecycle, and zero-login Public Page (`/blueprint/:slug`) with login-gated **Progress Tracking**, **AI Mentor**, and **AI Rebalancing** preserving post-login/Google OAuth return redirects (`AuthContext.jsx`, `AuthPage.jsx`, `DashboardPage.jsx`) on completely isolated learner enrollment copies.
+- **Verification:** Added `tests/studio/brandedQr.test.ts` and `tests/studio/studioWorkflows.test.ts` (`28` test files, `73` tests passing, `tsc --noEmit` passing, `oxlint` `0` warnings/`0` errors across `131` files, `vite build` PWA build passing).
+
 ---
 
 ## In Progress
-- None (Phases 0–9 engineering deliverables complete).
+- None (Phases 0–9 and Blueprint Studio complete).
 
 ---
 

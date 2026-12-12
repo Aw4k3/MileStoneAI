@@ -19,6 +19,9 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
 const TokenAnalyticsPage = lazy(() => import('./pages/TokenAnalyticsPage'));
 const KnowledgeBasePage = lazy(() => import('./pages/KnowledgeBasePage'));
+const BlueprintStudioPage = lazy(() => import('./pages/BlueprintStudioPage'));
+const BlueprintEditorPage = lazy(() => import('./pages/BlueprintEditorPage'));
+const PublicBlueprintPage = lazy(() => import('./pages/PublicBlueprintPage'));
 
 function RouteLoadingFallback() {
   return (
@@ -66,7 +69,32 @@ export default function App() {
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/docs" element={<DocsPage />} />
+                <Route path="/blueprint/:slug" element={<PublicBlueprintPage />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
+                <Route
+                  path="/studio"
+                  element={
+                    <PrivateRoute>
+                      <BlueprintStudioPage />
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/studio/new"
+                  element={
+                    <PrivateRoute>
+                      <BlueprintEditorPage />
+                    </PrivateRoute>
+                  }
+                />
+                <Route
+                  path="/studio/:id"
+                  element={
+                    <PrivateRoute>
+                      <BlueprintEditorPage />
+                    </PrivateRoute>
+                  }
+                />
                 <Route
                   path="/wizard"
                   element={

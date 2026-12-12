@@ -3,6 +3,7 @@ import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Layers,
   PlusCircle,
   BookOpen,
   BarChart3,
@@ -28,12 +29,13 @@ export default function Layout({ children }) {
   };
 
   const navLinks = [
-    { label: 'Overview', mobileLabel: 'Overview', path: '/dashboard', icon: LayoutDashboard },
+    { label: 'Overview', mobileLabel: 'Home', path: '/dashboard', icon: LayoutDashboard },
     { label: 'New blueprint', mobileLabel: 'New', path: user ? '/wizard' : '/auth', icon: PlusCircle },
+    { label: 'Studio', mobileLabel: 'Studio', path: user ? '/studio' : '/auth', icon: Layers },
     { label: 'Knowledge', mobileLabel: 'KB', path: user ? '/knowledge' : '/auth', icon: BookOpen },
     { label: 'Analytics', mobileLabel: 'Tokens', path: user ? '/analytics' : '/auth', icon: BarChart3 },
     { label: 'Docs', mobileLabel: 'Docs', path: '/docs', icon: FileCode2 },
-    { label: 'Settings', mobileLabel: 'Settings', path: '/settings', icon: Settings },
+    { label: 'Settings', mobileLabel: 'Prefs', path: '/settings', icon: Settings },
   ];
 
   return (
@@ -61,13 +63,14 @@ export default function Layout({ children }) {
               const Icon = link.icon;
               const isActive =
                 location.pathname === link.path ||
-                (link.path === '/dashboard' && location.pathname.startsWith('/roadmap'));
+                (link.path === '/dashboard' && location.pathname.startsWith('/roadmap')) ||
+                (link.path === '/studio' && location.pathname.startsWith('/studio'));
               return (
                 <Link
                   key={link.label}
                   to={link.path}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex items-center gap-2 h-8 px-3 rounded-lg text-[13px] font-medium transition-colors ${
+                  className={`flex items-center gap-1.5 h-8 px-2 lg:px-2.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-[#1a1e28] text-[#eef0f5] border border-white/[0.12]'
                       : 'text-[#7a8296] hover:text-[#eef0f5] hover:bg-[#11141c]'
@@ -138,7 +141,7 @@ export default function Layout({ children }) {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0b0d14]/95 backdrop-blur-md border-t border-white/[0.08] px-2 py-2"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0b0d14]/95 backdrop-blur-md border-t border-white/[0.08] px-1 py-2"
         aria-label="Mobile Navigation"
       >
         <div className="flex items-center justify-around max-w-md mx-auto">
@@ -146,18 +149,19 @@ export default function Layout({ children }) {
             const Icon = link.icon;
             const isActive =
               location.pathname === link.path ||
-              (link.path === '/dashboard' && location.pathname.startsWith('/roadmap'));
+              (link.path === '/dashboard' && location.pathname.startsWith('/roadmap')) ||
+              (link.path === '/studio' && location.pathname.startsWith('/studio'));
             return (
               <Link
                 key={link.label}
                 to={link.path}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex flex-col items-center gap-1 py-1 px-1.5 min-w-0 transition-colors ${
+                className={`flex flex-col items-center gap-1 py-1 px-1 min-w-0 transition-colors ${
                   isActive ? 'text-blue-400' : 'text-[#7a8296] hover:text-[#eef0f5]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                <span className="text-[10px] font-medium truncate max-w-[60px]">
+                <span className="text-[10px] font-medium truncate max-w-[48px]">
                   {link.mobileLabel || link.label}
                 </span>
               </Link>

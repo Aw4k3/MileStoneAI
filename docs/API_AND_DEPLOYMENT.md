@@ -42,7 +42,7 @@ Copy [`.env.example`](../.env.example) to `.env.local`:
 
 ## 2. Chronological SQL Migrations (`supabase/migrations/`)
 
-Run all 11 migrations in exact timestamp order via Supabase Dashboard SQL Editor or `npx supabase db push`:
+Run all 12 migrations in exact timestamp order via Supabase Dashboard SQL Editor or `npx supabase db push`:
 
 1. [`20261120000000_init_schema.sql`](../supabase/migrations/20261120000000_init_schema.sql) — `profiles`, `user_stats`, `user_settings`, `roadmaps`, `milestones`, `deliverables`, `resources`, `chat_messages`, triggers & base RLS
 2. [`20261120000001_grant_permissions.sql`](../supabase/migrations/20261120000001_grant_permissions.sql) — Legacy initial grants (later locked down in migration #10)
@@ -55,12 +55,13 @@ Run all 11 migrations in exact timestamp order via Supabase Dashboard SQL Editor
 9. [`20261211030000_mcp_client_agent.sql`](../supabase/migrations/20261211030000_mcp_client_agent.sql) — `mcp_server_connections`, service-role `mcp_server_secrets`, `agent_tool_executions`
 10. [`20261211040000_observability_benchmarks.sql`](../supabase/migrations/20261211040000_observability_benchmarks.sql) — `token_usage_logs` status/retry columns & `evaluation_runs`
 11. [`20261211050000_security_hardening.sql`](../supabase/migrations/20261211050000_security_hardening.sql) — Revokes legacy `anon`/`PUBLIC` privileges, locks `search_path`, enforces `WITH CHECK` policies
+12. [`20261212000000_blueprint_studio.sql`](../supabase/migrations/20261212000000_blueprint_studio.sql) — `studio_blueprints`, `studio_milestones`, enrollment columns (`source_blueprint_id`, `source_studio_milestone_id`), and `get_public_blueprint(p_slug)` zero-PII public RPC
 
 ---
 
 ## 3. Supabase Edge Functions API Reference
 
-All 9 Edge Functions require `Authorization: Bearer <SUPABASE_USER_JWT>`, enforce origin-allowlisted CORS, and enforce streaming body byte caps (`413` over limit):
+All 10 Edge Functions require `Authorization: Bearer <SUPABASE_USER_JWT>`, enforce origin-allowlisted CORS, and enforce streaming body byte caps (`413` over limit):
 
 | Function | Route | Supported Actions / Behavior | Max Body |
 |---|---|---|---|
@@ -72,6 +73,7 @@ All 9 Edge Functions require `Authorization: Bearer <SUPABASE_USER_JWT>`, enforc
 | `token-analytics` | `POST /functions/v1/token-analytics` | `summary`, `observability` (LLM + Retrieval + Agent bundles), `benchmark`, `evaluate` | `256 KB` |
 | `mcp-server` | `POST /functions/v1/mcp-server` | Official `@modelcontextprotocol/sdk` Streamable HTTP JSON-RPC server (`tools/*`, `resources/*`, `prompts/*`) | `256 KB` |
 | `mcp-client` | `POST /functions/v1/mcp-client` | `list`, `register`, `discover`, `update`, `delete` external HTTPS MCP servers & tool execution audit logs | `256 KB` |
+| `studio-ai` | `POST /functions/v1/studio-ai` | `generate_blueprint`, `regenerate_milestone`, `rebalance_learner_blueprint` with live SSRF-safe URL verification | `256 KB` |
 | `send-push-notification` | `POST /functions/v1/send-push-notification` | Idempotent milestone/streak/badge Web Push dispatcher + test push | `256 KB` |
 
 See `/docs` inside the live app for interactive cURL copy snippets and live Edge health probes.
@@ -93,7 +95,7 @@ npx supabase db push
 
 # 3. Deploy Edge Functions & Secrets
 npx supabase secrets set GEMINI_API_KEY=your-gemini-api-key
-npx supabase functions deploy gemini-proxy chat-mentor estimate-duration generate-roadmap knowledge-base token-analytics mcp-server mcp-client send-push-notification
+npx supabase functions deploy gemini-proxy chat-mentor estimate-duration generate-roadmap knowledge-base token-analytics mcp-server mcp-client studio-ai send-push-notification
 ```
 
 Frontend deploys automatically from GitHub `main` on Vercel Hobby using [`vercel.json`](../vercel.json) SPA rewrites and security headers.
