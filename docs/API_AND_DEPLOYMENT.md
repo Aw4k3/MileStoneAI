@@ -95,7 +95,7 @@ npx supabase db push
 
 # 3. Deploy Edge Functions & Secrets
 npx supabase secrets set GEMINI_API_KEY=your-gemini-api-key
-npx supabase functions deploy gemini-proxy chat-mentor estimate-duration generate-roadmap knowledge-base token-analytics mcp-server mcp-client studio-ai send-push-notification
+npx supabase functions deploy gemini-proxy chat-mentor estimate-duration generate-roadmap knowledge-base token-analytics mcp-server mcp-client studio-ai send-push-notification --import-map supabase/functions/deno.json --no-verify-jwt
 ```
 
 Frontend deploys automatically from GitHub `main` on Vercel Hobby using [`vercel.json`](../vercel.json) SPA rewrites and security headers.
