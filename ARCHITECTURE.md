@@ -2,6 +2,8 @@
 
 > Current Stage: **Phase 8 — Security Hardening & Production Readiness Complete** (`100% Free & Open-Source Infrastructure`)
 
+> See [docs/PLATFORM_ARCHITECTURE.md](docs/PLATFORM_ARCHITECTURE.md) for the complete 24-table ER diagram, React route map, and Edge Function breakdown, and [docs/FUTURE_ARCHITECTURE_ROADMAP.md](docs/FUTURE_ARCHITECTURE_ROADMAP.md) for planned V2 specifications (`[Planned]`).
+
 ## Architectural Overview
 
 Milestone AI separates browser UI state, transport/auth wrappers, bidirectional MCP interoperability (server & external client), controlled agentic tool orchestration, adaptive hybrid + graph retrieval (`pgvector` + FTS + Postgres recursive graph traversal), token optimization, and runtime-agnostic core interfaces while remaining deployable on 100% free-tier infrastructure (Vercel Hobby, Supabase Free Tier, Google Gemini AI Studio Free Tier, and GitHub Actions public repo CI).

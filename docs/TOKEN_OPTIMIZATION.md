@@ -46,3 +46,10 @@ Measured deterministically via `runTokenOptimizationBenchmarkSuite()` (viewable 
 
 - **Total Input Tokens Across 4 Benchmark Scenarios:** `1,978 -> 1,091` (**`44.8%` savings**, `887` tokens saved).
 - **Critical Fact Retention Rate:** **`100%`** (`4/4` quality checks passing, preserving milestone goals, Raft/RequestVote facts, tokio backpressure channels, pgvector dimensions, and Pro routing on complex debugging).
+
+---
+
+## 5. Implementation Scope & Planned Extensions
+
+- **Current Boundary:** Implicit Gemini prefix caching only (ordering `STABLE_MENTOR_PREFIX` before dynamic context and accounting `cachedContentTokenCount`; `GeminiProvider` does not invoke explicit Gemini `cachedContents` API endpoints yet), zero blueprint response caching, and Google Gemini models only in `DefaultModelRouter`.
+- **Planned V2 Extensions (`[Planned — Not Implemented]`):** See [Future Architecture Roadmap](FUTURE_ARCHITECTURE_ROADMAP.md) for **Blueprint Generation Caching Architecture (D)** and **Multi-Provider Intelligent Model Routing V2 (E)**.

@@ -77,3 +77,10 @@ npm run evaluate
 
 - **Baseline vs. Optimized Input Tokens:** `1,978 -> 1,091` tokens (**`44.8%` reduction**, `887` tokens saved).
 - **Critical Fact Retention Rate:** **`100%`** across conversational pruning, stable prefix prompt trimming, duplicate RAG chunk deduplication, and complex architecture Pro-model preservation.
+
+---
+
+## 4. Implementation Scope & Planned V2 Observability
+
+- **Current Boundary:** Telemetry persists cleanly inside owner-RLS Postgres tables plus secret-redacted `createLogger()` JSON stdout per Deno isolate. Cross-service W3C trace propagation, external OTLP export, automated anomaly alerting, and distributed Redis rate limits are **not implemented yet**.
+- **Planned Architecture (`[Planned — Not Implemented]`):** See [Future Architecture Roadmap — Section F](FUTURE_ARCHITECTURE_ROADMAP.md#f-comprehensive-observability-distributed-tracing--monitoring-v2-planned).

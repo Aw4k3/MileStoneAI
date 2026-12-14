@@ -36,7 +36,11 @@ Copy [`.env.example`](../.env.example) to `.env.local`:
 | `MILESTONE_USER_JWT` | For DB/user tools | Signed-in Supabase user access token so local CLI runs under RLS |
 | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | For DB/user tools | Connects `mcp/localRuntime.mjs` to Supabase Postgres |
 | `GEMINI_API_KEY` | For LLM tools | Optional local key for `summarize_content` and `chat_completion` |
-| `MCP_HTTP_PORT` | Optional | Overrides default `8787` port for `npm run mcp:http` |
+| `MILESTONE_MCP_PORT` / `MILESTONE_MCP_HOST` | Optional | Overrides default `127.0.0.1:8787` bind for `npm run mcp:http` |
+| `MILESTONE_MCP_HTTP_TOKEN` | Optional | Optional static Bearer auth guard for local `mcp:http` connections |
+| `MILESTONE_ROUTING_MODE` / `MILESTONE_TOKEN_OPTIMIZATION` | Optional | Override default `auto` routing and token optimization locally |
+
+> See [Developer Operations Guide](DEVELOPER_OPERATIONS.md) for the complete environment matrix including `MILESTONE_*_MODEL` routing overrides, `supabase/config.jsonc` settings, and `.github/workflows/ci.yml`.
 
 ---
 
@@ -61,22 +65,26 @@ Run all 12 migrations in exact timestamp order via Supabase Dashboard SQL Editor
 
 ## 3. Supabase Edge Functions API Reference
 
-All 10 Edge Functions require `Authorization: Bearer <SUPABASE_USER_JWT>`, enforce origin-allowlisted CORS, and enforce streaming body byte caps (`413` over limit):
+All 10 Edge Functions deploy with `--no-verify-jwt` at the gateway so CORS preflights (`OPTIONS`) and uniform JSON error formatting succeed cleanly, while enforcing JWT authentication in code via `requireAuthenticatedUser()` (`Authorization: Bearer <SUPABASE_USER_JWT>`; explicitly rejects `SUPABASE_ANON_KEY` / `sb_publishable_*` with `401`), origin-allowlisted CORS, sliding-window per-user rate limits (`429 Retry-After: 60`), and streaming body byte caps (`413` over limit):
 
-| Function | Route | Supported Actions / Behavior | Max Body |
-|---|---|---|---|
-| `gemini-proxy` | `POST /functions/v1/gemini-proxy` | `generate_title`, `suggest_titles`, `generate_roadmap`, `chat`, `micro_quiz`, `estimate_duration`, `estimate_pathway_duration`, `compile_pathway`, `rebalance` | `256 KB` |
-| `chat-mentor` | `POST /functions/v1/chat-mentor` | SSE streaming AI Mentor with RAG grounding, controlled agent tool loop (`agentMode`, `confirmedToolCall`), `telemetry` & `done` events | `256 KB` |
-| `estimate-duration` | `POST /functions/v1/estimate-duration` | Dedicated goal duration estimator (returns `recommended_months`, `reasoning`, `usage`) | `256 KB` |
-| `generate-roadmap` | `POST /functions/v1/generate-roadmap` | Legacy backward-compatible roadmap generator entrypoint | `256 KB` |
-| `knowledge-base` | `POST /functions/v1/knowledge-base` | `ingest`, `list`, `get`, `delete`, `graph`, `search` (Adaptive Hybrid RAG + GraphRAG) | `1 MB` |
-| `token-analytics` | `POST /functions/v1/token-analytics` | `summary`, `observability` (LLM + Retrieval + Agent bundles), `benchmark`, `evaluate` | `256 KB` |
-| `mcp-server` | `POST /functions/v1/mcp-server` | Official `@modelcontextprotocol/sdk` Streamable HTTP JSON-RPC server (`tools/*`, `resources/*`, `prompts/*`) | `256 KB` |
-| `mcp-client` | `POST /functions/v1/mcp-client` | `list`, `register`, `discover`, `update`, `delete` external HTTPS MCP servers & tool execution audit logs | `256 KB` |
-| `studio-ai` | `POST /functions/v1/studio-ai` | `generate_blueprint`, `regenerate_milestone`, `rebalance_learner_blueprint` with live SSRF-safe URL verification | `256 KB` |
-| `send-push-notification` | `POST /functions/v1/send-push-notification` | Idempotent milestone/streak/badge Web Push dispatcher + test push | `256 KB` |
+| Function | Methods | Rate Limit | Max Body | Supported Actions / Behavior |
+|---|---|---|---|---|
+| `gemini-proxy` | `POST` | `30 / min` | `256 KB` | `generate_title`, `suggest_titles`, `generate_roadmap`, `chat`, `micro_quiz`, `estimate_duration`, `estimate_pathway_duration`, `compile_pathway`, `rebalance` |
+| `chat-mentor` | `POST` | `30 / min` | `256 KB` | SSE streaming AI Mentor (`agent_status`, `chunk`, `telemetry`, `[DONE]`) with RAG grounding & controlled agent tool loop (`agentMode`, `confirmedToolCall`) |
+| `estimate-duration` | `POST` | `20 / min` | `256 KB` | Dedicated goal duration estimator (`goal` max 500 chars -> returns `recommended_months`, `reasoning`, `model_used`, `usage`) |
+| `generate-roadmap` | `POST` | `15 / min` | `256 KB` | Legacy backward-compatible roadmap compilation endpoint |
+| `knowledge-base` | `POST` | `30 / min` | `1 MB` | `ingest` (max 200K chars), `list`, `get`, `delete`, `graph`, `search` (Adaptive Hybrid RAG + GraphRAG) |
+| `token-analytics` | `POST` | `30 / min` | `256 KB` | `summary` (`days` 1..365 -> LLM + Retrieval + Agent bundles), `benchmark`, `evaluate` |
+| `mcp-server` | `GET, POST, DELETE` | `45 / min` | `256 KB` | Official `@modelcontextprotocol/sdk` Streamable HTTP JSON-RPC server (`tools/*`, `resources/*`, `prompts/*`) |
+| `mcp-client` | `POST` | `30 / min` | `256 KB` | `list`, `register`, `discover`, `update`, `delete` external HTTPS MCP servers & tool execution audit logs |
+| `studio-ai` | `POST` | `20 / min` | `256 KB` | `generate_blueprint`, `regenerate_milestone`, `rebalance_learner_blueprint` with SSRF-safe live URL verification |
+| `send-push-notification` | `POST` | `30 / min` | `256 KB` | `test` and idempotent `dispatch` Web Push notifications (`web-push@3.6.7`, TTL `86400`) + 404/410 pruning |
 
-See `/docs` inside the live app for interactive cURL copy snippets and live Edge health probes.
+### Public RPC Interface (No Edge Proxy Required)
+
+- **`POST /rest/v1/rpc/get_public_blueprint` (`{ "p_slug": "<blueprint-slug>" }`):** Exposed cleanly via PostgREST `SECURITY DEFINER` RPC to `anon` and `authenticated` callers for `/blueprint/:slug` pages. Returns published `blueprint` (including `creator_name` display name only, zero email/UUID/AI internals) + ordered `milestones` JSONB.
+
+See `/docs` inside the live app for interactive `cURL` examples across all 10 Edge Functions, full schemas, and live Edge health probes.
 
 ---
 

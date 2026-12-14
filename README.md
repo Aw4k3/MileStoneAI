@@ -102,15 +102,19 @@
 See [ARCHITECTURE.md](ARCHITECTURE.md), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md), and [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) for modular boundaries, ADRs, and implementation history.
 
 ### Engineering & Integration Documentation
-| Guide | Covers |
-|---|---|
-| [MCP Server Guide](docs/MCP_SERVER.md) | 9 tools, 7 resources, 4 prompts, Streamable HTTP & `stdio` config examples |
-| [MCP Client & Agent Guide](docs/MCP_CLIENT_AGENT.md) | External HTTPS MCP discovery, SSRF blocking, `ask_every_time` gating, internal tools |
-| [Adaptive RAG & GraphRAG](docs/ADAPTIVE_RAG_GRAPHRAG.md) | 4 chunkers, query router, `pgvector` HNSW + FTS RRF, Postgres Graph traversal, citation checks |
-| [Token Optimization Guide](docs/TOKEN_OPTIMIZATION.md) | `AdaptiveTokenManager`, rolling `conversation_memory`, prefix templates & routing modes |
-| [Observability & Benchmarks](docs/OBSERVABILITY_BENCHMARKS.md) | LLM/Retrieval/Agent metrics, IR `Recall@3`/`MRR`/`nDCG@3` methodology & results |
-| [Security & Reliability](docs/SECURITY_RELIABILITY.md) | RLS `WITH CHECK` policies, `anon` grant revocation, streaming `413` caps & injection fencing |
-| [API, Env & Deployment](docs/API_AND_DEPLOYMENT.md) | All 10 Edge Functions, 12 SQL migrations, environment variables & production deploy checklist |
+| Guide | Status | Covers |
+|---|---|---|
+| [Platform Architecture](docs/PLATFORM_ARCHITECTURE.md) | `Implemented` | System boundaries, tech stack, 16 React routes, 10 Edge Functions, all 24 Postgres tables & 5 RPCs |
+| [Blueprint & AI Pipelines](docs/BLUEPRINT_AND_AI_PIPELINES.md) | `Implemented` | 4-Step Wizard compiler, Blueprint Studio, `1024px` branded QR, AI Mentor, Web Push & PWA sync |
+| [MCP Server Guide](docs/MCP_SERVER.md) | `Implemented` | 9 tools, 7 resources, 4 prompts, Streamable HTTP & `stdio` config examples |
+| [MCP Client & Agent Guide](docs/MCP_CLIENT_AGENT.md) | `Implemented` | External HTTPS MCP discovery, SSRF blocking, `ask_every_time` gating, 6 internal tools |
+| [Adaptive RAG & GraphRAG](docs/ADAPTIVE_RAG_GRAPHRAG.md) | `Implemented` | 4 chunkers, query router, `pgvector` HNSW + FTS RRF, Postgres Graph traversal, citation checks |
+| [Token Optimization Guide](docs/TOKEN_OPTIMIZATION.md) | `Implemented` | `AdaptiveTokenManager`, rolling `conversation_memory`, prefix templates & routing modes V1 |
+| [Observability & Benchmarks](docs/OBSERVABILITY_BENCHMARKS.md) | `Implemented` | LLM/Retrieval/Agent metrics, IR `Recall@3`/`MRR`/`nDCG@3` methodology & verified results |
+| [Security & Reliability](docs/SECURITY_RELIABILITY.md) | `Implemented` | Auth, 24-table RLS grant matrix, `anon` grant revocation, streaming `413` caps & injection fencing |
+| [API Reference](docs/API_AND_DEPLOYMENT.md) | `Implemented` | All 10 Edge Functions, 12 SQL migrations, public RPC, & deployment commands |
+| [Developer Operations](docs/DEVELOPER_OPERATIONS.md) | `Implemented` | Complete env variables, `config.jsonc`, CI/CD, 29-suite tests & troubleshooting playbook |
+| [Future Architecture Roadmap](docs/FUTURE_ARCHITECTURE_ROADMAP.md) | `Planned` | Proposed Centralized Prompts, RBAC & OAuth, Strict AI Guardrails, Blueprint Caching, Routing V2 & OTel |
 
 ### Quick MCP Client Connection (`stdio`)
 Add Milestone AI to Claude Desktop, Cursor, or any MCP-compatible client:

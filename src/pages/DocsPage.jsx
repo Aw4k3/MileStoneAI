@@ -11,17 +11,12 @@ import {
   ShieldCheck,
   AlertTriangle,
   CheckCircle2,
-  Copy,
-  Check,
   ExternalLink,
   ChevronRight,
   ChevronLeft,
-  Cpu,
-  Database,
   Terminal,
   Lock,
   Download,
-  Layers,
   ArrowRight,
   RefreshCw,
   Compass,
@@ -29,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import BrandMark from '../components/common/BrandMark';
+import TechnicalSpecView from '../components/docs/TechnicalSpecView';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 
@@ -377,7 +373,7 @@ const PITCH_SLIDES = [
     tag: 'Traction & validation',
     title: 'Shipped, deployed & live in production',
     subtitle: 'Verified end-to-end across Vercel Edge and Supabase',
-    stat: '9 Edge Fn',
+    stat: '10 Edge Fn',
     statLabel: 'Production Deno microservices on Supabase',
     content: (
       <div className="space-y-4">
@@ -395,14 +391,14 @@ const PITCH_SLIDES = [
             <p className="text-[11px] text-[#7a8296] mt-1 font-sans">pgvector + FTS + Graph</p>
           </div>
           <div className="p-3 sm:p-3.5 rounded-xl bg-[#0b0d14] border border-white/[0.08] min-w-0 [overflow-wrap:anywhere]">
-            <span className="text-base font-medium text-[#eef0f5]">Audited</span>
-            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">RLS, SSRF &amp; Eval Suite</p>
+            <span className="text-base font-medium text-[#eef0f5]">Studio QR</span>
+            <p className="text-[11px] text-[#7a8296] mt-1 font-sans">Public Share &amp; Clone</p>
           </div>
         </div>
         <p className="text-xs text-[#a3a9b8] leading-relaxed">
-          Shipped end-to-end: Google OAuth &amp; hardened Row-Level Security isolation, Adaptive Hybrid &amp; GraphRAG retrieval,
+          Shipped end-to-end: Google OAuth &amp; hardened 24-table Row-Level Security isolation, Adaptive Hybrid &amp; GraphRAG retrieval,
           bidirectional Model Context Protocol (MCP Server &amp; External MCP Client Agent), token optimization telemetry,
-          offline evaluation harness, PWA installability, and SSE mentor streaming.
+          Blueprint Studio public sharing + branded QR codes, offline evaluation harness, PWA installability, and SSE mentor streaming.
         </p>
       </div>
     ),
@@ -476,216 +472,6 @@ const PITCH_SLIDES = [
         </div>
       </div>
     ),
-  },
-];
-
-const TECH_ENDPOINTS = [
-  {
-    name: 'Endpoint 1: Unified Blueprint Gateway',
-    slug: 'gemini-proxy',
-    method: 'POST',
-    path: '/functions/v1/gemini-proxy',
-    model: 'gemini-3.5-flash failover',
-    temp: '0.2 – 0.3',
-    responseMime: 'application/json',
-    description:
-      'Primary JWT-protected AI gateway handling blueprint compilation (compile_pathway), title naming (generate_title), duration estimation, graded micro-quizzes, schedule rebalancing, and fallback chat.',
-    response: {
-      overview: {
-        ai_title: 'Machine Learning Engineering',
-        difficulty_level: 'Intermediate',
-        estimated_duration_weeks: 17,
-      },
-      milestones: [
-        {
-          id: 'm1',
-          title: 'Linear Algebra & NumPy Matrix Operations',
-          estimated_week_offset: 1,
-          learning_objectives: ['Vector spaces', 'Matrix multiplication'],
-          resources: [
-            {
-              type: 'course',
-              title: 'Kaggle Learn · Intro to Machine Learning',
-              url: 'https://www.kaggle.com/learn/intro-to-machine-learning',
-              is_free: true,
-            },
-          ],
-          deliverables: ['Implement vectorized dot products and OLS regression in NumPy'],
-        },
-      ],
-      model_used: 'gemini-3.5-flash',
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/gemini-proxy \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "generate_title", "payload": {"goal": "Learn Machine Learning Engineering"}}'`,
-  },
-  {
-    name: 'Endpoint 2: Duration Estimator',
-    slug: 'estimate-duration',
-    method: 'POST',
-    path: '/functions/v1/estimate-duration',
-    model: 'gemini-3.5-flash failover',
-    temp: '0.2',
-    responseMime: 'application/json',
-    description:
-      'Analyzes learning scope to recommend realistic completion duration (1–24 months) with concise pacing reasoning.',
-    response: {
-      recommended_months: 6,
-      reasoning:
-        "Mastering Rust's ownership model requires 2–3 months of dedicated practice before integrating backend services with React.",
-      model_used: 'gemini-3.5-flash',
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/estimate-duration \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"goal": "Learn Full-Stack Development with Rust and React"}'`,
-  },
-  {
-    name: 'Endpoint 3: Context-Aware Streaming AI Mentor',
-    slug: 'chat-mentor',
-    method: 'POST (SSE)',
-    path: '/functions/v1/chat-mentor',
-    model: 'gemini-3-flash-preview / 3.5',
-    temp: '0.7',
-    responseMime: 'text/event-stream',
-    description:
-      'Provides low-latency SSE streaming mentorship anchored to active blueprint state, completed/pending deliverables, and selectable tutor/coach/peer personas.',
-    response: 'data: {"chunk": "Start with "}\ndata: {"chunk": "verifying your gradient computation…"}\ndata: [DONE]',
-    curl: `curl -N -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/chat-mentor \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{
-    "roadmapContext": {"title": "Machine Learning", "overallProgressPercent": 35, "activeMilestone": "Math Foundations", "completedTaskTitles": [], "pendingTaskTitles": []},
-    "persona": "tutor",
-    "chatHistory": [],
-    "message": "Where should I start practice problems for this?"
-  }'`,
-  },
-  {
-    name: 'Endpoint 4: Idempotent Web Push Dispatcher',
-    slug: 'send-push-notification',
-    method: 'POST',
-    path: '/functions/v1/send-push-notification',
-    model: 'VAPID P-256 / Web Push',
-    temp: 'N/A',
-    responseMime: 'application/json',
-    description:
-      'Dispatches deduplicated VAPID Web Push alerts for milestone completions, streak achievements, and badges using UNIQUE (user_id, event_key) tracking.',
-    response: {
-      ok: true,
-      delivered: 1,
-      failed: 0,
-      pruned: 0,
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/send-push-notification \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "dispatch", "eventKey": "milestone_completed:uuid", "eventType": "milestone_completed", "title": "Milestone completed"}'`,
-  },
-  {
-    name: 'Endpoint 5: Platform Observability & Phase 7 Evaluation Suite',
-    slug: 'token-analytics',
-    method: 'POST',
-    path: '/functions/v1/token-analytics',
-    model: 'Postgres Ledger + Eval Harness',
-    temp: 'N/A',
-    responseMime: 'application/json',
-    description:
-      'Aggregates LLM token/retry/error telemetry, retrieval strategy & citation metrics, and Agent/MCP execution health across Postgres tables, or executes deterministic Baseline-vs-Adaptive RAG & Token benchmarks ("evaluate" / "benchmark").',
-    response: {
-      storageReady: true,
-      windowDays: 30,
-      summary: {
-        totalRequests: 14,
-        totalTokens: 9840,
-        totalTokensSaved: 3910,
-        overallSavingsPercent: 39.7,
-        totalRetries: 1,
-        totalErrors: 0,
-      },
-      retrievalSummary: { totalQueries: 9, avgConfidence: 0.74, fallbackRatePercent: 11.1 },
-      agentSummary: { totalExecutions: 5, successRatePercent: 100, externalMcpCount: 2 },
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/token-analytics \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "observability", "days": 30}'`,
-  },
-  {
-    name: 'Endpoint 6: Adaptive Hybrid & GraphRAG Knowledge Base',
-    slug: 'knowledge-base',
-    method: 'POST',
-    path: '/functions/v1/knowledge-base',
-    model: 'gemini-embedding-001 (768d) + Postgres RRF & Recursive Graph',
-    temp: 'N/A',
-    responseMime: 'application/json',
-    description:
-      'Ingests normalized documents with SHA-256 dedup, version tracking, 4 chunking strategies, 768-dim vectors, and canonical knowledge graph entity/edge extraction for multi-hop search.',
-    response: {
-      strategyUsed: 'graph',
-      queryIntent: 'relational',
-      confidence: 0.89,
-      insufficientEvidence: false,
-      graphPaths: [{ entityName: 'RateLimiter', hopDepth: 2, pathSummary: 'JWT -> AuthVerifier -> RateLimiter' }],
-      citations: [{ index: 1, documentTitle: 'Async Notes', sectionTitle: 'Bounded Channels', score: 0.89 }],
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/knowledge-base \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "search", "payload": {"query": "How does AuthVerifier connect to RateLimiter?"}}'`,
-  },
-  {
-    name: 'Endpoint 7: Model Context Protocol (MCP) Server',
-    slug: 'mcp-server',
-    method: 'POST',
-    path: '/functions/v1/mcp-server',
-    model: '@modelcontextprotocol/sdk (Streamable HTTP + stdio CLI)',
-    temp: 'N/A',
-    responseMime: 'application/json',
-    description:
-      'Exposes 9 verified tools (chat_completion, query_knowledge_base, search_documents, retrieve_document, summarize_content, analyze_text, get_model_information, get_token_usage, get_available_capabilities), 7 resources, and 4 reusable prompts with JWT + RLS isolation and per-user sliding-window rate limits.',
-    response: {
-      jsonrpc: '2.0',
-      id: 1,
-      result: {
-        protocolVersion: '2025-03-26',
-        serverInfo: { name: 'milestone-ai-mcp', version: '1.5.0' },
-        capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} },
-      },
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/mcp-server \\
-  -H "Content-Type: application/json" \\
-  -H "Accept: application/json, text/event-stream" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
-  },
-  {
-    name: 'Endpoint 8: External MCP Client & Agent Registry',
-    slug: 'mcp-client',
-    method: 'POST',
-    path: '/functions/v1/mcp-client',
-    model: '@modelcontextprotocol/sdk Client + CfWorkerJsonSchemaValidator',
-    temp: 'N/A',
-    responseMime: 'application/json',
-    description:
-      'Manages user-configured external HTTPS Streamable HTTP MCP connections, SSRF-guarded dynamic tool discovery, isolated credentials, trust policies (ask_every_time, trusted_read_only, trusted_all), and agent tool execution audit logs.',
-    response: {
-      servers: [
-        {
-          name: 'Docs Companion MCP',
-          trustMode: 'trusted_read_only',
-          status: 'connected',
-          hasAuth: true,
-          discoveredTools: [{ name: 'lookup_reference', readOnlyHint: true, enabled: true }],
-        },
-      ],
-      executions: [],
-    },
-    curl: `curl -X POST https://pgoeqctzvbzwhafcrcvq.supabase.co/functions/v1/mcp-client \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer <SUPABASE_USER_JWT>" \\
-  -d '{"action": "list", "payload": {}}'`,
   },
 ];
 
@@ -1206,215 +992,7 @@ export default function DocsPage() {
 
         {/* VIEW 2: TECHNICAL DOCUMENTATION */}
         {activeTab === 'technical' && (
-          <div className="space-y-8 min-w-0 max-w-full">
-            <div className="card p-4 sm:p-8 space-y-4 min-w-0 max-w-full">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-[#1a1e28] border border-white/[0.08] text-[#a3a9b8] flex items-center justify-center shrink-0">
-                  <Layers className="w-4 h-4" strokeWidth={1.5} />
-                </div>
-                <div>
-                  <h2 className="text-lg font-medium text-[#eef0f5]">System architecture &amp; security model</h2>
-                  <p className="text-xs text-[#7a8296]">Zero-key cloud engine &amp; Deno serverless edge execution</p>
-                </div>
-              </div>
-
-              <p className="text-xs sm:text-sm text-[#a3a9b8] leading-relaxed">
-                Milestone AI utilizes a decoupled serverless architecture designed for high availability and zero client credentials leakage.
-                All generative reasoning is proxied through Supabase Edge Functions running on Deno, accessing Google Gemini
-                with streaming Server-Sent Events (SSE).
-              </p>
-
-              <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] text-xs font-mono max-w-full min-w-0 text-[#a3a9b8]">
-                <div className="flex flex-col md:flex-row items-center justify-between gap-3 text-center min-w-0">
-                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto min-w-0 [overflow-wrap:anywhere]">
-                    <span className="text-blue-400 font-medium block">React 19 + Vite</span>
-                    <span className="text-[11px] text-[#7a8296]">Client (Vercel Edge)</span>
-                  </div>
-                  <span className="text-[#7a8296] shrink-0">── HTTPS / SSE ──►</span>
-                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto min-w-0 [overflow-wrap:anywhere]">
-                    <span className="text-[#4cc38a] font-medium block">Supabase Edge Functions</span>
-                    <span className="text-[11px] text-[#7a8296]">Deno Runtime (pgoeqctzvbzwhafcrcvq)</span>
-                  </div>
-                  <span className="text-[#7a8296] shrink-0">── Secret API Key ──►</span>
-                  <div className="p-3 rounded-lg bg-[#11141c] border border-white/[0.08] w-full md:w-auto min-w-0 [overflow-wrap:anywhere]">
-                    <span className="text-amber-400 font-medium block">Google Gemini Engine</span>
-                    <span className="text-[11px] text-[#7a8296]">Auto-fallback routing</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
-                  <span className="text-xs font-medium text-[#4cc38a] flex items-center gap-1.5 mb-1">
-                    <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.5} /> Secret key isolation
-                  </span>
-                  <p className="text-xs text-[#7a8296]">
-                    <code>GEMINI_API_KEY</code> is never exposed in client bundles or network requests. Injected strictly in serverless runtime.
-                  </p>
-                </div>
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
-                  <span className="text-xs font-medium text-blue-400 flex items-center gap-1.5 mb-1">
-                    <Lock className="w-3.5 h-3.5" strokeWidth={1.5} /> Postgres RLS
-                  </span>
-                  <p className="text-xs text-[#7a8296]">
-                    Row-Level Security ensures users can only query, modify, and delete their own roadmaps, milestones, and chat logs.
-                  </p>
-                </div>
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08]">
-                  <span className="text-xs font-medium text-amber-400 flex items-center gap-1.5 mb-1">
-                    <Cpu className="w-3.5 h-3.5" strokeWidth={1.5} /> Strict domain lock
-                  </span>
-                  <p className="text-xs text-[#7a8296]">
-                    Mentor system instructions enforce pedagogical discipline, rejecting prompt-injection attempts and off-topic queries.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <h3 className="text-base font-medium text-[#eef0f5] flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-[#7a8296]" strokeWidth={1.5} />
-                Supabase Edge Functions API reference
-              </h3>
-
-              <div className="space-y-4">
-                {TECH_ENDPOINTS.map((endpoint) => (
-                  <div key={endpoint.slug} className="card p-4 sm:p-6 space-y-4 min-w-0 max-w-full">
-                    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 font-mono text-xs shrink-0">
-                          {endpoint.method}
-                        </span>
-                        <code className="text-xs sm:text-sm font-medium text-[#eef0f5] break-all">{endpoint.path}</code>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono max-w-full">
-                        <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8] break-words max-w-full">
-                          Model: {endpoint.model}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-[#0b0d14] border border-white/[0.08] text-[#a3a9b8]">
-                          Temp: {endpoint.temp}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-[#a3a9b8] leading-relaxed">{endpoint.description}</p>
-
-                    <div className="space-y-2 min-w-0">
-                      <div className="flex items-center justify-between text-xs text-[#7a8296]">
-                        <span>cURL execution</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(endpoint.curl, endpoint.slug)}
-                          className="flex items-center gap-1 text-blue-400 hover:text-blue-300 transition-colors"
-                        >
-                          {copiedKey === endpoint.slug ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-[#4cc38a]" strokeWidth={1.5} />
-                              <span className="text-[#4cc38a]">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
-                              <span>Copy cURL</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full">
-                        {endpoint.curl}
-                      </pre>
-                    </div>
-
-                    <div className="space-y-1.5 min-w-0">
-                      <span className="text-xs font-mono text-[#7a8296] block">
-                        Response schema ({endpoint.responseMime})
-                      </span>
-                      <pre className="p-3.5 rounded-lg bg-[#0b0d14] border border-white/[0.08] text-xs font-mono text-[#a3a9b8] overflow-y-auto max-h-48 whitespace-pre-wrap [overflow-wrap:anywhere] max-w-full">
-                        {typeof endpoint.response === 'string'
-                          ? endpoint.response
-                          : JSON.stringify(endpoint.response, null, 2)}
-                      </pre>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="card p-4 sm:p-6 space-y-4 min-w-0 max-w-full">
-              <h3 className="text-base font-medium text-[#eef0f5] flex items-center gap-2">
-                <Database className="w-4 h-4 text-[#7a8296]" strokeWidth={1.5} />
-                PostgreSQL schema &amp; Row-Level Security
-              </h3>
-              <p className="text-xs text-[#a3a9b8] leading-relaxed">
-                Relational tables structured for atomic milestone progression, deliverable checklists, and conversation turns.
-              </p>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs font-mono">
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-blue-400 block">roadmaps</span>
-                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>id (UUID, PK)</code></li>
-                    <li><code>user_id (UUID, FK -&gt; profiles)</code></li>
-                    <li><code>title, goal_summary, difficulty</code></li>
-                    <li><code>duration_months, pacing</code></li>
-                    <li><code>key_outcomes (JSONB)</code></li>
-                    <li><code>status (&apos;active&apos; | &apos;completed&apos;)</code></li>
-                  </ul>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-[#4cc38a] block">milestones</span>
-                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>id (UUID, PK)</code></li>
-                    <li><code>roadmap_id (UUID, FK -&gt; roadmaps)</code></li>
-                    <li><code>order_index, estimated_week_offset</code></li>
-                    <li><code>title, description, due_date</code></li>
-                    <li><code>learning_objectives, projects (JSONB)</code></li>
-                    <li><code>is_major, is_completed, xp_reward</code></li>
-                  </ul>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-amber-400 block">deliverables &amp; resources</span>
-                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>deliverables.milestone_id (FK)</code></li>
-                    <li><code>deliverables.title, is_completed</code></li>
-                    <li><code>resources.milestone_id (FK)</code></li>
-                    <li><code>resources.url, type, is_free</code></li>
-                  </ul>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-[#eef0f5] block">chat_messages</span>
-                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>id (UUID, PK)</code></li>
-                    <li><code>roadmap_id (UUID, FK -&gt; roadmaps)</code></li>
-                    <li><code>user_id (UUID, FK -&gt; profiles)</code></li>
-                    <li><code>role (&apos;user&apos; | &apos;assistant&apos;)</code></li>
-                    <li><code>persona (&apos;tutor&apos; | &apos;coach&apos; | &apos;peer&apos;)</code></li>
-                  </ul>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-blue-400 block">user_stats &amp; user_settings</span>
-                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>total_xp, current_streak, badges</code></li>
-                    <li><code>mentor_persona, push_enabled</code></li>
-                    <li><code>notification_preferences (JSONB)</code></li>
-                  </ul>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#0b0d14] border border-white/[0.08] space-y-2">
-                  <span className="font-medium text-[#4cc38a] block">push_subscriptions &amp; events</span>
-                  <ul className="text-[#7a8296] space-y-1 list-disc pl-4 text-xs">
-                    <li><code>endpoint, p256dh, auth, platform</code></li>
-                    <li><code>UNIQUE (user_id, event_key)</code></li>
-                    <li><code>delivered_count, sent_at</code></li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </div>
+          <TechnicalSpecView copiedKey={copiedKey} onCopy={copyToClipboard} />
         )}
 
         {/* VIEW 3: LIVE TELEMETRY */}
@@ -1458,12 +1036,32 @@ export default function DocsPage() {
                   {
                     name: 'chat-mentor (SSE)',
                     state: 'Configured',
-                    sub: 'Streaming enabled',
+                    sub: 'Streaming + RAG + Agent',
                   },
                   {
-                    name: 'PostgreSQL RLS',
-                    state: user ? 'Session Active' : 'Public Read Off',
-                    sub: 'pgoeqctzvbzwhafcrcvq',
+                    name: 'studio-ai (Blueprint Studio)',
+                    state: 'Configured',
+                    sub: 'Draft + Live HTTP Audit',
+                  },
+                  {
+                    name: 'knowledge-base (GraphRAG)',
+                    state: 'Configured',
+                    sub: '768d HNSW + CTE Graph',
+                  },
+                  {
+                    name: 'mcp-server / mcp-client',
+                    state: 'Configured',
+                    sub: '9 Tools + SSRF Client',
+                  },
+                  {
+                    name: 'token-analytics / push',
+                    state: 'Configured',
+                    sub: 'Eval Suite + Web Push',
+                  },
+                  {
+                    name: 'PostgreSQL 17 RLS',
+                    state: user ? 'Session Active' : 'anon Read Off',
+                    sub: '24 Tables · pgoeqctzvbzwhafcrcvq',
                   },
                 ].map((svc) => {
                   const dotClass =
